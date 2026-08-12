@@ -439,6 +439,28 @@ button {
   color: #ef4444;
 }
 
+.dislike-btn {
+  color: var(--muted);
+}
+
+.dislike-btn-faded {
+  opacity: 0.38;
+}
+
+.dislike-btn-active {
+  background: rgba(249, 115, 22, 0.16);
+  border-color: rgba(249, 115, 22, 0.5);
+  color: #ea580c;
+  box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.14);
+}
+
+.dislike-btn-active:disabled,
+.dislike-btn-active:hover:disabled {
+  background: rgba(249, 115, 22, 0.16);
+  border-color: rgba(249, 115, 22, 0.5);
+  color: #ea580c;
+}
+
 .icon-toggle-symbol {
   display: inline-block;
   transform: translateY(-1px);

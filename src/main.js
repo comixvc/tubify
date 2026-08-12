@@ -169,6 +169,7 @@ app.innerHTML = `
             <h3>History</h3>
             <div class="row">
               <button id="refreshHistoryBtn" type="button" class="mini-btn">Refresh</button>
+              <button id="clearHistoryBtn" type="button" class="mini-btn">Clear</button>
             </div>
           </div>
           <ul id="historyList" class="results"></ul>
@@ -184,6 +185,9 @@ app.innerHTML = `
         </button>
         <button id="likeBtn" type="button" class="control-btn icon-toggle-btn like-btn" disabled aria-label="Like off" title="Like off">
           <span class="icon-toggle-symbol like-icon" aria-hidden="true">♡</span>
+        </button>
+        <button id="dislikeBtn" type="button" class="control-btn icon-toggle-btn dislike-btn" disabled aria-label="Dislike off" title="Dislike off">
+          <span class="icon-toggle-symbol dislike-icon" aria-hidden="true">X</span>
         </button>
         <button id="addToPlaylistBtn" type="button" class="control-btn" disabled>Add to Playlist</button>
         <button id="downloadBtn" type="button" class="control-btn" disabled>Download</button>
@@ -273,6 +277,7 @@ const likedSongsList = document.querySelector('#likedSongsList')
 const likedCountNote = document.querySelector('#likedCountNote')
 const historyList = document.querySelector('#historyList')
 const refreshHistoryBtn = document.querySelector('#refreshHistoryBtn')
+const clearHistoryBtn = document.querySelector('#clearHistoryBtn')
 const playerBox = document.querySelector('#player')
 const playerTitle = document.querySelector('#playerTitle')
 const playerMeta = document.querySelector('#playerMeta')
@@ -288,6 +293,7 @@ const nextSongBtn = document.querySelector('#nextSongBtn')
 const volumeSlider = document.querySelector('#volumeSlider')
 const loopBtn = document.querySelector('#loopBtn')
 const likeBtn = document.querySelector('#likeBtn')
+const dislikeBtn = document.querySelector('#dislikeBtn')
 const addToPlaylistBtn = document.querySelector('#addToPlaylistBtn')
 const downloadBtn = document.querySelector('#downloadBtn')
 const lightThemeBtn = document.querySelector('#lightThemeBtn')
@@ -315,6 +321,7 @@ const VOLUME_KEY = 'tubify-volume'
 const ACCENT_HUE_KEY = 'tubify-accent-hue'
 const LAST_PLAYBACK_KEY = 'tubify-last-playback'
 const LIKED_SONG_IDS_KEY = 'tubify-liked-song-ids'
+const DISLIKED_SONG_IDS_KEY = 'tubify-disliked-song-ids'
 const LISTENING_HISTORY_KEY = 'tubify-listening-history'
 const RECOMMENDATION_AUTOPLAY_KEY = 'tubify-recommendation-autoplay'
 const RECOMMENDATION_SOURCE_WEB_KEY = 'tubify-recommendation-source-web'
@@ -334,6 +341,7 @@ let currentPlaylistIndex = 0
 let draggingSongIndex = -1
 let loopMode = 'off'
 let likedSongIds = new Set(loadLikedSongIds())
+let dislikedSongIds = new Set(loadDislikedSongIds())
 let isPlaying = false
 let playerApiReady = false
 let playerLoadPending = null
@@ -361,6 +369,8 @@ let lastPersistedSecond = -1
 let pendingAutoplayRecommendationSongId = ''
 let listeningHistory = loadListeningHistory()
 let hasLoggedCurrentSongInHistory = false
+let historyPlaybackOffset = 0
+let suppressNextHistoryLog = false
 
 const localAudio = new Audio()
 localAudio.preload = 'metadata'
@@ -382,6 +392,9 @@ historyNavBtn.addEventListener('click', () => setActiveView('history'))
 settingsNavBtn.addEventListener('click', () => setActiveView('settings'))
 refreshHistoryBtn?.addEventListener('click', () => {
   renderHistoryView()
+})
+clearHistoryBtn?.addEventListener('click', () => {
+  clearListeningHistory()
 })
 
 window.addEventListener('online', async () => {
@@ -470,7 +483,9 @@ newPlaylistBtn.addEventListener('click', () => {
   createPlaylist(name)
 })
 
-exportPlaylistsBtn.addEventListener('click', () => exportPlaylists())
+exportPlaylistsBtn.addEventListener('click', async () => {
+  await exportPlaylists()
+})
 importPlaylistsBtn.addEventListener('click', () => importFileInput.click())
 importFileInput.addEventListener('change', handleImportFile)
 
@@ -586,6 +601,10 @@ function isSongLiked(videoId) {
   return Boolean(videoId && likedSongIds.has(videoId))
 }
 
+function isSongDisliked(videoId) {
+  return Boolean(videoId && dislikedSongIds.has(videoId))
+}
+
 async function toggleCurrentSongLike() {
   if (!currentSong?.id) {
     return
@@ -596,6 +615,10 @@ async function toggleCurrentSongLike() {
 
   if (nextLiked) {
     likedSongIds.add(currentSong.id)
+    if (dislikedSongIds.has(currentSong.id)) {
+      dislikedSongIds.delete(currentSong.id)
+      saveDislikedSongIds()
+    }
   } else {
     likedSongIds.delete(currentSong.id)
   }
@@ -606,6 +629,35 @@ async function toggleCurrentSongLike() {
     renderLikedView()
   }
   await recordListeningEvent(nextLiked ? 'like' : 'unlike')
+}
+
+async function toggleCurrentSongDislike() {
+  if (!currentSong?.id) {
+    return
+  }
+
+  const disliked = isSongDisliked(currentSong.id)
+  const nextDisliked = !disliked
+
+  if (nextDisliked) {
+    dislikedSongIds.add(currentSong.id)
+    if (likedSongIds.has(currentSong.id)) {
+      likedSongIds.delete(currentSong.id)
+      saveLikedSongIds()
+      if (activeView === 'liked') {
+        renderLikedView()
+      }
+    }
+  } else {
+    dislikedSongIds.delete(currentSong.id)
+  }
+
+  saveDislikedSongIds()
+  updatePlayerControlLabels()
+
+  if (nextDisliked) {
+    await recordListeningEvent('dislike')
+  }
 }
 
 function getCurrentPlaybackMetrics() {
@@ -670,7 +722,7 @@ async function fetchNextRecommendation(currentVideoId, options = {}) {
     url.searchParams.set('key', key)
   }
   url.searchParams.set('source', source)
-  url.searchParams.set('limit', '20')
+  url.searchParams.set('limit', '1')
   if (currentVideoId) {
     url.searchParams.set('currentVideoId', currentVideoId)
   }
@@ -690,6 +742,36 @@ async function fetchNextRecommendation(currentVideoId, options = {}) {
   return payload.recommendations?.[0] || null
 }
 
+function getHistorySongAtOffset(offset) {
+  const entry = listeningHistory[offset]
+  if (!entry?.song?.id) {
+    return null
+  }
+
+  return {
+    id: entry.song.id,
+    title: entry.song.title || 'Track',
+    channel: entry.song.channel || '',
+    thumbnail: entry.song.thumbnail || '',
+  }
+}
+
+function playSongFromHistoryOffset(offset) {
+  const targetSong = getHistorySongAtOffset(offset)
+  if (!targetSong) {
+    return false
+  }
+
+  historyPlaybackOffset = offset
+  suppressNextHistoryLog = true
+  if (currentSong?.id && currentSong.id !== targetSong.id) {
+    void recordListeningEvent('skip')
+  }
+  mountPlayer(targetSong.id, targetSong.title, true, targetSong)
+  setStatus(`Track loaded from history (${offset === 0 ? 'latest' : `-${offset}`}).`, false)
+  return true
+}
+
 prevSongBtn.addEventListener('click', () => {
   if (!currentSong) {
     return
@@ -706,15 +788,9 @@ prevSongBtn.addEventListener('click', () => {
     return
   }
 
-  if (playbackMode === 'local') {
-    localAudio.currentTime = 0
-    void localAudio.play()
-    return
-  }
-
-  if (ytPlayer && typeof ytPlayer.seekTo === 'function') {
-    ytPlayer.seekTo(0, true)
-    ytPlayer.playVideo()
+  const didMoveToOlderHistorySong = playSongFromHistoryOffset(historyPlaybackOffset + 1)
+  if (!didMoveToOlderHistorySong) {
+    setStatus('No older song in history.', true)
   }
 })
 
@@ -737,17 +813,12 @@ nextSongBtn.addEventListener('click', () => {
     return
   }
 
-  if (playbackMode === 'local') {
-    localAudio.currentTime = Math.min(Math.floor(localAudio.duration || 0), Math.max(0, Math.floor(localAudio.currentTime || 0) + 10))
-    void localAudio.play()
+  if (historyPlaybackOffset <= 0) {
+    setStatus('No newer song in history.', true)
     return
   }
 
-  if (ytPlayer && typeof ytPlayer.seekTo === 'function') {
-    const nextSeek = Math.min(Math.floor(ytPlayer.getDuration?.() || 0), Math.max(0, Math.floor(ytPlayer.getCurrentTime?.() || 0) + 10))
-    ytPlayer.seekTo(nextSeek, true)
-    ytPlayer.playVideo()
-  }
+  playSongFromHistoryOffset(historyPlaybackOffset - 1)
 })
 
 loopBtn.addEventListener('click', () => {
@@ -764,6 +835,14 @@ likeBtn.addEventListener('click', async () => {
   }
 
   await toggleCurrentSongLike()
+})
+
+dislikeBtn.addEventListener('click', async () => {
+  if (!currentVideoId) {
+    return
+  }
+
+  await toggleCurrentSongDislike()
 })
 
 addToPlaylistBtn.addEventListener('click', () => {
@@ -1033,8 +1112,14 @@ function renderResults(videos) {
   }
 
   resultsList.innerHTML = filteredVideos
-    .map(
-      (video) => `
+    .map((video) => createSearchResultCardMarkup(video))
+    .join('')
+
+  bindSearchResultActions()
+}
+
+function createSearchResultCardMarkup(video) {
+  return `
       <li>
         <div class="track-card" data-video-id="${video.id}" data-title="${escapeHtml(video.title)}" data-channel="${escapeHtml(video.channel)}" data-thumbnail="${escapeHtml(video.thumbnail)}">
           <button class="track" type="button">
@@ -1047,10 +1132,10 @@ function renderResults(videos) {
           <button class="mini-btn add-song-btn" type="button">Add to Playlist</button>
         </div>
       </li>
-    `,
-    )
-    .join('')
+    `
+}
 
+function bindSearchResultActions() {
   for (const card of resultsList.querySelectorAll('.track-card')) {
     const playButton = card.querySelector('.track')
     const addButton = card.querySelector('.add-song-btn')
@@ -1096,6 +1181,9 @@ function renderResults(videos) {
 function mountPlayer(videoId, title, shouldAutoplay = true, song = null) {
   clearPendingAutoplayRecommendationStatus()
   hasLoggedCurrentSongInHistory = false
+  if (!suppressNextHistoryLog) {
+    historyPlaybackOffset = 0
+  }
   currentVideoId = videoId
   currentVideoTitle = title || 'Track'
   isPlaying = shouldAutoplay
@@ -1130,6 +1218,8 @@ function mountPlayer(videoId, title, shouldAutoplay = true, song = null) {
 function mountPlaylistSong(playlistId, index, shouldAutoplay = true) {
   clearPendingAutoplayRecommendationStatus()
   hasLoggedCurrentSongInHistory = false
+  historyPlaybackOffset = 0
+  suppressNextHistoryLog = false
   const playlist = getPlaylistById(playlistId)
   if (!playlist || !playlist.songs.length) {
     return
@@ -1207,6 +1297,7 @@ function updatePlayerControlLabels() {
       `
   }
   const liked = isSongLiked(currentSong?.id)
+  const disliked = isSongDisliked(currentSong?.id)
   likeBtn.disabled = !currentSong
   likeBtn.classList.toggle('icon-toggle-active', liked)
   likeBtn.classList.toggle('like-btn-liked', liked)
@@ -1217,6 +1308,16 @@ function updatePlayerControlLabels() {
     likeIcon.innerHTML = liked
       ? '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21.35 10.55 20C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.5L12 21.35z"></path></svg>'
       : '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.5L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3Zm-4.4 15.55-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5 18.5 5 20 6.5 20 8.5c0 2.89-3.14 5.74-7.9 10.05z"></path></svg>'
+  }
+  dislikeBtn.disabled = !currentSong
+  dislikeBtn.classList.toggle('icon-toggle-active', disliked)
+  dislikeBtn.classList.toggle('dislike-btn-active', disliked)
+  dislikeBtn.classList.toggle('dislike-btn-faded', liked && !disliked)
+  dislikeBtn.setAttribute('aria-label', disliked ? 'Allow recommendations for this song' : 'Never recommend this song')
+  dislikeBtn.title = disliked ? 'Allow recommendations for this song' : 'Never recommend this song'
+  const dislikeIcon = dislikeBtn.querySelector('.dislike-icon')
+  if (dislikeIcon) {
+    dislikeIcon.textContent = disliked ? 'X' : 'x'
   }
   const loopLabel = loopMode === 'off' ? 'Loop off' : loopMode === 'playlist' ? 'Loop playlist' : 'Loop 1'
   loopBtn.classList.toggle('icon-toggle-active', loopMode !== 'off')
@@ -1841,6 +1942,20 @@ function loadLikedSongIds() {
   }
 }
 
+function loadDislikedSongIds() {
+  try {
+    const raw = localStorage.getItem(DISLIKED_SONG_IDS_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    if (!Array.isArray(parsed)) {
+      return []
+    }
+
+    return parsed.filter((id) => typeof id === 'string' && /^[a-zA-Z0-9_-]{11}$/.test(id))
+  } catch {
+    return []
+  }
+}
+
 function loadListeningHistory() {
   try {
     const raw = localStorage.getItem(LISTENING_HISTORY_KEY)
@@ -1874,8 +1989,30 @@ function saveListeningHistory() {
   localStorage.setItem(LISTENING_HISTORY_KEY, JSON.stringify(listeningHistory.slice(0, MAX_LISTENING_HISTORY)))
 }
 
+function clearListeningHistory() {
+  if (!listeningHistory.length) {
+    setStatus('History is already empty.', false)
+    return
+  }
+
+  if (!window.confirm('Clear listening history?')) {
+    return
+  }
+
+  listeningHistory = []
+  saveListeningHistory()
+  renderHistoryView()
+  setStatus('History cleared.', false)
+}
+
 function maybeLogCurrentSongToHistory() {
   if (!currentSong?.id || hasLoggedCurrentSongInHistory) {
+    return
+  }
+
+  if (suppressNextHistoryLog) {
+    suppressNextHistoryLog = false
+    hasLoggedCurrentSongInHistory = true
     return
   }
 
@@ -1905,7 +2042,7 @@ function addSongToListeningHistory(song) {
 
 function getAutoplayExcludedVideoIds(preferredVideoIds = []) {
   const preferredSet = new Set(normalizeVideoIdList(preferredVideoIds))
-  const excluded = new Set([...likedSongIds])
+  const excluded = new Set([...likedSongIds, ...dislikedSongIds])
 
   for (const playlist of playlists) {
     for (const song of playlist.songs || []) {
@@ -1936,6 +2073,10 @@ function normalizeVideoIdList(videoIds) {
 
 function saveLikedSongIds() {
   localStorage.setItem(LIKED_SONG_IDS_KEY, JSON.stringify([...likedSongIds]))
+}
+
+function saveDislikedSongIds() {
+  localStorage.setItem(DISLIKED_SONG_IDS_KEY, JSON.stringify([...dislikedSongIds]))
 }
 
 function loadAccentHue() {
@@ -2709,13 +2850,73 @@ function setActiveView(view) {
 }
 
 function exportPlaylists() {
-  const blob = new Blob([JSON.stringify({ playlists }, null, 2)], { type: 'application/json' })
+  const playlist = getPlaylistById(selectedPlaylistId) || playlists[0] || null
+  if (!playlist) {
+    window.alert('Select a playlist to export.')
+    return
+  }
+
+  return savePlaylistToFile(playlist)
+}
+
+function sanitizeExportFileName(value) {
+  const base = `${value || ''}`.trim().replace(/[\\/:*?"<>|]+/g, '-')
+  return base || 'playlist'
+}
+
+async function savePlaylistToFile(playlist) {
+  if (!playlist) {
+    return
+  }
+
+  const payload = {
+    playlist: {
+      id: playlist.id,
+      name: playlist.name,
+      songs: playlist.songs,
+    },
+  }
+
+  const suggestedName = `${sanitizeExportFileName(playlist.name)}.json`
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+
+  if (window.showSaveFilePicker) {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName,
+        types: [
+          {
+            description: 'JSON file',
+            accept: { 'application/json': ['.json'] },
+          },
+        ],
+      })
+      const writable = await handle.createWritable()
+      await writable.write(blob)
+      await writable.close()
+      setStatus(`Saved playlist to ${handle.name || suggestedName}.`, false)
+      return
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        return
+      }
+      setStatus('Save picker failed. Falling back to browser download.', true)
+    }
+  }
+
+  const fileNameInput = window.prompt('File name', suggestedName)?.trim()
+  if (!fileNameInput) {
+    return
+  }
+
+  const fileName = fileNameInput.toLowerCase().endsWith('.json') ? fileNameInput : `${fileNameInput}.json`
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = 'tubify-playlists.json'
+  link.download = fileName
   link.click()
   URL.revokeObjectURL(url)
+  setStatus(`Saved playlist as ${fileName}.`, false)
 }
 
 async function handleImportFile() {

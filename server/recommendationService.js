@@ -6,6 +6,7 @@ const CACHE_KEY = 'main'
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000
 const HALF_LIFE_MS = 30 * 24 * 60 * 60 * 1000
 const MAX_HISTORY_LOOKBACK = 80
+const RECOMMENDATION_RESHOW_COOLDOWN_COUNT = 50
 const MAX_AUTOPLAY_RECOMMENDATION_DURATION_SECONDS = 5 * 60
 const PLAYLIST_PREFERENCE_BOOST = 2.5
 
@@ -13,6 +14,7 @@ const EVENT_WEIGHTS = {
   play: 1,
   complete: 4,
   like: 6,
+  dislike: -10,
   unlike: -6,
 }
 
@@ -293,20 +295,37 @@ async function getRecommendations(db, statements, { apiKey, currentVideoId = '',
 
   const cached = statements.selectCache.get(cacheKey)
   if (!forceRefresh && cached && Number(cached.dirty) === 0 && now - Date.parse(cached.generated_at) < CACHE_TTL_MS) {
+    const cooldownBlockedIds = getCooldownBlockedIds(statements)
     const cachedRecommendations = safeParseJson(cached.payload, [])
-    return filterAndTrimRecommendations(cachedRecommendations, normalizedCurrentVideoId, normalizedLimit, normalizedExcludedVideoIds)
+    const filteredCached = filterAndTrimRecommendations(
+      cachedRecommendations.filter((item) => !cooldownBlockedIds.has(item.videoId)),
+      normalizedCurrentVideoId,
+      normalizedLimit,
+      normalizedExcludedVideoIds,
+    )
+    persistRecommendationHistory(db, statements, filteredCached)
+    return filteredCached
   }
 
   if (source === 'api' && !apiKey) {
     if (cached?.payload) {
-      return filterAndTrimRecommendations(safeParseJson(cached.payload, []), normalizedCurrentVideoId, normalizedLimit, normalizedExcludedVideoIds)
+      const cooldownBlockedIds = getCooldownBlockedIds(statements)
+      const filteredCached = filterAndTrimRecommendations(
+        safeParseJson(cached.payload, []).filter((item) => !cooldownBlockedIds.has(item.videoId)),
+        normalizedCurrentVideoId,
+        normalizedLimit,
+        normalizedExcludedVideoIds,
+      )
+      persistRecommendationHistory(db, statements, filteredCached)
+      return filteredCached
     }
     throw new Error('Missing YouTube API key for recommendations.')
   }
 
   const preferences = getPreferences(db, statements)
   const recentHistory = statements.selectRecentRecommendations.all(MAX_HISTORY_LOOKBACK)
-  const recentShownIds = new Set(recentHistory.map((row) => row.youtube_video_id))
+  const cooldownWindow = recentHistory.slice(0, RECOMMENDATION_RESHOW_COOLDOWN_COUNT)
+  const recentShownIds = new Set(cooldownWindow.map((row) => row.youtube_video_id))
   if (normalizedCurrentVideoId) {
     recentShownIds.add(normalizedCurrentVideoId)
   }
@@ -385,14 +404,28 @@ async function getRecommendations(db, statements, { apiKey, currentVideoId = '',
   }))
 
   statements.upsertCache.run(cacheKey, JSON.stringify(response), new Date().toISOString())
+  const filteredResponse = filterAndTrimRecommendations(response, normalizedCurrentVideoId, normalizedLimit, normalizedExcludedVideoIds)
+  persistRecommendationHistory(db, statements, filteredResponse)
+
+  return filteredResponse
+}
+
+function persistRecommendationHistory(db, statements, recommendations) {
+  if (!Array.isArray(recommendations) || !recommendations.length) {
+    return
+  }
+
   db.transaction((items) => {
     const shownAt = new Date().toISOString()
     for (const item of items) {
-      statements.insertRecommendationHistory.run(item.videoId, roundNumber(item.score), shownAt)
+      statements.insertRecommendationHistory.run(item.videoId, roundNumber(item.score || 0), shownAt)
     }
-  })(response)
+  })(recommendations)
+}
 
-  return filterAndTrimRecommendations(response, normalizedCurrentVideoId, normalizedLimit, normalizedExcludedVideoIds)
+function getCooldownBlockedIds(statements) {
+  const recentHistory = statements.selectRecentRecommendations.all(RECOMMENDATION_RESHOW_COOLDOWN_COUNT)
+  return new Set(recentHistory.map((row) => row.youtube_video_id).filter(Boolean))
 }
 
 function normalizeRecommendationSource(source) {
@@ -1119,7 +1152,7 @@ function mergeSongMetadata(base, fetched) {
 
 function normalizeEventType(eventType) {
   const normalized = `${eventType || ''}`.trim().toLowerCase()
-  const allowed = new Set(['play', 'pause', 'skip', 'complete', 'like', 'unlike'])
+  const allowed = new Set(['play', 'pause', 'skip', 'complete', 'like', 'dislike', 'unlike'])
   return allowed.has(normalized) ? normalized : ''
 }
 
