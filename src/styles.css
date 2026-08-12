@@ -1,0 +1,177 @@
+:root {
+  --bg: #f4f4ef;
+  --panel: #fffdf7;
+  --ink: #1f1f1d;
+  --muted: #5b5a57;
+  --line: #d9d3c7;
+  --accent: #0d9488;
+  --accent-2: #0f766e;
+  --error: #b91c1c;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", Tahoma, sans-serif;
+  color: var(--ink);
+  background: radial-gradient(circle at top, #fffefb 0%, var(--bg) 55%);
+}
+
+.container {
+  width: min(920px, 94vw);
+  margin: 0 auto;
+  padding: 2rem 0 3rem;
+}
+
+.header h1 {
+  margin: 0;
+  font-size: clamp(1.9rem, 2.3vw, 2.5rem);
+}
+
+.header p {
+  margin-top: 0.4rem;
+  color: var(--muted);
+}
+
+.panel {
+  margin-top: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.9rem;
+  background: var(--panel);
+}
+
+.panel h2 {
+  margin: 0 0 0.6rem;
+  font-size: 1.1rem;
+}
+
+label {
+  display: block;
+  font-size: 0.92rem;
+  margin-bottom: 0.4rem;
+}
+
+.row {
+  display: flex;
+  gap: 0.55rem;
+}
+
+input,
+button {
+  font: inherit;
+}
+
+input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.6rem 0.7rem;
+  background: white;
+}
+
+button {
+  border: 0;
+  border-radius: 8px;
+  padding: 0.6rem 0.9rem;
+  background: var(--accent);
+  color: white;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--accent-2);
+}
+
+.hint {
+  color: var(--muted);
+}
+
+.status {
+  min-height: 1.25rem;
+  margin: 0.45rem 0 0;
+}
+
+.status-error {
+  color: var(--error);
+}
+
+.results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.track {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 0.65rem;
+  align-items: center;
+  text-align: left;
+  background: #fff;
+  border: 1px solid var(--line);
+}
+
+.track img {
+  width: 100%;
+  display: block;
+  border-radius: 6px;
+}
+
+.track span {
+  display: grid;
+  gap: 0.22rem;
+}
+
+.track small {
+  color: var(--muted);
+}
+
+.empty {
+  color: var(--muted);
+}
+
+.player {
+  min-height: 280px;
+  display: grid;
+  align-content: start;
+  gap: 0.5rem;
+}
+
+.player-empty {
+  color: var(--muted);
+}
+
+.player iframe {
+  width: 100%;
+  min-height: 300px;
+  border: 0;
+  border-radius: 10px;
+}
+
+.playing {
+  margin: 0;
+  font-weight: 600;
+}
+
+@media (max-width: 700px) {
+  .row {
+    flex-direction: column;
+  }
+
+  .track {
+    grid-template-columns: 1fr;
+  }
+
+  .track img {
+    max-height: 180px;
+    object-fit: cover;
+  }
+}
