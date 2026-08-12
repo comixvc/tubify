@@ -8,7 +8,10 @@ export default defineConfig([
     files: ['**/*.js'],
     extends: [js.configs.recommended],
     languageOptions: {
-      globals: globals.browser,
+      globals: {
+        ...globals.browser,
+        ...globals.node,
+      },
     },
   },
 ])

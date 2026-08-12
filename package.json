@@ -4,14 +4,23 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "concurrently -k \"npm:dev:server\" \"npm:dev:frontend\"",
+    "dev:frontend": "vite",
+    "dev:server": "FFMPEG_PATH=/usr/bin/ffmpeg YT_DLP_PATH=/home/vc/Desktop/tubify/bin/yt-dlp node server/index.js",
+    "start": "concurrently -k \"npm:start:server\" \"npm:start:frontend\"",
+    "start:server": "FFMPEG_PATH=/usr/bin/ffmpeg YT_DLP_PATH=/home/vc/Desktop/tubify/bin/yt-dlp node server/index.js",
+    "start:frontend": "vite preview --host 0.0.0.0 --port 4173",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview"
   },
-  "dependencies": {},
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^5.1.0"
+  },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "concurrently": "^9.2.1",
     "eslint": "^10.8.0",
     "globals": "^17.7.0",
     "vite": "^8.2.0"
