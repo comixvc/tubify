@@ -53,6 +53,48 @@ body {
   align-items: start;
 }
 
+.app-footer {
+  width: min(1460px, 96vw);
+  margin: 0 auto 1.5rem;
+  display: grid;
+  gap: 0.65rem;
+}
+
+.app-footer-text {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.app-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.footer-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  text-decoration: none;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.36rem 0.62rem;
+  background: var(--panel);
+}
+
+.footer-link:hover {
+  background: rgba(var(--accent-rgb), 0.14);
+}
+
+.footer-link svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+  display: block;
+}
+
 .left-sidebar {
   position: sticky;
   top: 1rem;
@@ -300,6 +342,51 @@ button {
   justify-content: center;
   font-size: 1.05rem;
   line-height: 1;
+}
+.icon-toggle-btn.loop-mode-off .icon-toggle-symbol {
+  opacity: 0.45;
+}
+.icon-toggle-btn.loop-mode-off svg,
+.icon-toggle-btn.loop-mode-playlist svg {
+  width: 1.08rem;
+  height: 1.08rem;
+  display: block;
+}
+.icon-toggle-btn.loop-mode-playlist {
+  color: var(--accent-color);
+}
+.icon-toggle-btn.loop-mode-single .icon-toggle-symbol {
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.icon-toggle-btn.loop-mode-single {
+  color: var(--accent-color);
+}
+
+.like-btn {
+  color: var(--muted);
+}
+
+.like-btn .like-icon svg {
+  width: 1rem;
+  height: 1rem;
+  display: block;
+  fill: currentColor;
+}
+
+.like-btn-liked {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.14);
+}
+
+.like-btn-liked:disabled,
+.like-btn-liked:hover:disabled {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #ef4444;
 }
 
 .icon-toggle-symbol {
@@ -752,6 +839,30 @@ button:hover {
   margin-top: 0.25rem;
 }
 
+.player-step-btn {
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  padding: 0;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.player-step-btn svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+  fill: currentColor;
+}
+
+.player-volume-row {
+  display: flex;
+  justify-content: center;
+}
+
 .volume-control {
   display: inline-flex;
   align-items: center;
@@ -769,7 +880,7 @@ button:hover {
 }
 
 .volume-slider {
-  width: 120px;
+  width: 140px;
   accent-color: var(--accent);
   padding: 0;
   border: 0;
@@ -869,6 +980,10 @@ button:hover {
     grid-template-columns: 1fr;
   }
 
+  .app-footer {
+    margin-bottom: 0.9rem;
+  }
+
   .left-sidebar,
   .player-sidebar {
     position: static;
@@ -908,6 +1023,12 @@ button:hover {
   }
 
   .volume-slider {
-    width: 92px;
+    width: 104px;
+  }
+
+  .player-step-btn {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
   }
 }

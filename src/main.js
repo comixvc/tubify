@@ -129,6 +129,9 @@ app.innerHTML = `
         <button id="loopBtn" type="button" class="control-btn icon-toggle-btn" disabled aria-label="Loop off" title="Loop off">
           <span class="icon-toggle-symbol" aria-hidden="true">↻</span>
         </button>
+        <button id="likeBtn" type="button" class="control-btn icon-toggle-btn like-btn" disabled aria-label="Like off" title="Like off">
+          <span class="icon-toggle-symbol like-icon" aria-hidden="true">♡</span>
+        </button>
         <button id="addToPlaylistBtn" type="button" class="control-btn" disabled>Add to Playlist</button>
         <button id="downloadBtn" type="button" class="control-btn" disabled>Download</button>
       </div>
@@ -146,9 +149,21 @@ app.innerHTML = `
           <span id="durationLabel">0:00</span>
         </div>
         <div class="player-play-row">
+          <button id="prevSongBtn" type="button" class="control-btn player-step-btn" disabled aria-label="Previous song" title="Previous song">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M7 6h2v12H7zM10 12l9-6v12z" />
+            </svg>
+          </button>
           <button id="playPauseBtn" type="button" class="control-btn play-toggle-btn" disabled aria-label="Play" title="Play">
             <span class="play-toggle-icon" aria-hidden="true"></span>
           </button>
+          <button id="nextSongBtn" type="button" class="control-btn player-step-btn" disabled aria-label="Next song" title="Next song">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M15 6h2v12h-2zM5 6l9 6-9 6z" />
+            </svg>
+          </button>
+        </div>
+        <div class="player-volume-row">
           <div class="volume-control">
             <label for="volumeSlider" class="volume-label">Vol</label>
             <input id="volumeSlider" class="volume-slider" type="range" min="0" max="100" step="1" value="80" aria-label="Volume" />
@@ -158,6 +173,24 @@ app.innerHTML = `
       <div id="ytPlayerMount" class="yt-player-mount" aria-hidden="true"></div>
     </aside>
   </main>
+
+  <footer class="app-footer panel">
+    <p class="app-footer-text">Tubify is a minimal YouTube-powered music browser with playlists, offline-aware playback, and local downloads.</p>
+    <div class="app-footer-links">
+      <a class="footer-link" href="https://github.com/comixvc/tubify" target="_blank" rel="noopener noreferrer">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.2.8-.6v-2.2c-3.4.7-4.1-1.5-4.1-1.5-.5-1.3-1.3-1.7-1.3-1.7-1.1-.7.1-.7.1-.7 1.2.1 1.9 1.2 1.9 1.2 1.1 1.8 2.9 1.3 3.6 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-6A4.8 4.8 0 0 1 5.5 8c-.1-.3-.6-1.5.1-3.2 0 0 1-.3 3.2 1.2a11.2 11.2 0 0 1 5.9 0c2.2-1.5 3.2-1.2 3.2-1.2.7 1.7.2 2.9.1 3.2a4.8 4.8 0 0 1 1.3 3.3c0 4.6-2.8 5.7-5.5 6 .5.4.9 1.1.9 2.3v3.5c0 .4.2.7.8.6A12 12 0 0 0 12 .3Z" />
+        </svg>
+        <span>Support me! GitHub repo</span>
+      </a>
+      <a class="footer-link" href="https://x.com/comixvc" target="_blank" rel="noopener noreferrer">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M18.9 2h3.4l-7.4 8.5L23.5 22h-6.7l-5.2-6.8L5.7 22H2.3l7.9-9-8.2-11h6.8l4.7 6.3L18.9 2Zm-1.2 18h1.9L7.8 3.9H5.7L17.7 20Z" />
+        </svg>
+        <span>X @comixvc</span>
+      </a>
+    </div>
+  </footer>
 `
 
 const APP_STATE_KEY = 'tubify-app-state'
@@ -188,9 +221,12 @@ const seekSlider = document.querySelector('#seekSlider')
 const currentTimeLabel = document.querySelector('#currentTimeLabel')
 const durationLabel = document.querySelector('#durationLabel')
 const ytPlayerMount = document.querySelector('#ytPlayerMount')
+const prevSongBtn = document.querySelector('#prevSongBtn')
 const playPauseBtn = document.querySelector('#playPauseBtn')
+const nextSongBtn = document.querySelector('#nextSongBtn')
 const volumeSlider = document.querySelector('#volumeSlider')
 const loopBtn = document.querySelector('#loopBtn')
+const likeBtn = document.querySelector('#likeBtn')
 const addToPlaylistBtn = document.querySelector('#addToPlaylistBtn')
 const downloadBtn = document.querySelector('#downloadBtn')
 const lightThemeBtn = document.querySelector('#lightThemeBtn')
@@ -209,6 +245,8 @@ const SEARCH_HISTORY_KEY = 'tubify-search-history'
 const DOWNLOADED_SONG_IDS_KEY = 'tubify-downloaded-song-ids'
 const VOLUME_KEY = 'tubify-volume'
 const ACCENT_HUE_KEY = 'tubify-accent-hue'
+const LAST_PLAYBACK_KEY = 'tubify-last-playback'
+const LIKED_SONG_IDS_KEY = 'tubify-liked-song-ids'
 const DEFAULT_API_KEY = 'AIzaSyAQP6nlywNyZvrncoqrdHNc8hLfx9NKBQk'
 const MAX_SEARCH_HISTORY = 10
 const MAX_VISIBLE_SUGGESTIONS = 10
@@ -221,8 +259,8 @@ let currentSong = null
 let currentPlaylistId = ''
 let currentPlaylistIndex = 0
 let draggingSongIndex = -1
-let trackLoopEnabled = false
-let playlistLoopEnabled = false
+let loopMode = 'off'
+let likedSongIds = new Set(loadLikedSongIds())
 let isPlaying = false
 let playerApiReady = false
 let playerLoadPending = null
@@ -242,6 +280,8 @@ let volumePercent = loadSavedVolume()
 let accentHue = loadAccentHue()
 let songDownloadProgress = { active: false, ratio: 0, label: '' }
 let playlistDownloadProgress = { active: false, ratio: 0, label: '' }
+let pendingRestoreSeekSeconds = 0
+let lastPersistedSecond = -1
 
 const localAudio = new Audio()
 localAudio.preload = 'metadata'
@@ -272,9 +312,25 @@ window.addEventListener('offline', () => {
   renderPlaylistDetail()
 })
 
+window.addEventListener('beforeunload', () => {
+  persistPlaybackSnapshot()
+})
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    persistPlaybackSnapshot()
+  }
+})
+
 localAudio.addEventListener('loadedmetadata', () => {
   if (playbackMode !== 'local') {
     return
+  }
+
+  if (pendingRestoreSeekSeconds > 0) {
+    const safeSeek = Math.min(pendingRestoreSeekSeconds, Math.floor(localAudio.duration || pendingRestoreSeekSeconds))
+    localAudio.currentTime = safeSeek
+    pendingRestoreSeekSeconds = 0
   }
 
   const duration = Number.isFinite(localAudio.duration) ? Math.floor(localAudio.duration) : 0
@@ -306,6 +362,7 @@ localAudio.addEventListener('pause', () => {
   }
 
   isPlaying = false
+  persistPlaybackSnapshot()
   updatePlayerControlLabels()
 })
 
@@ -427,22 +484,182 @@ playPauseBtn.addEventListener('click', () => {
   updatePlayerControlLabels()
 })
 
+function cycleLoopMode() {
+  loopMode = loopMode === 'off' ? 'playlist' : loopMode === 'playlist' ? 'single' : 'off'
+  updatePlayerControlLabels()
+  renderPlayerFrame()
+  if (activeView === 'playlists') {
+    renderPlaylistDetail()
+  }
+}
+
+function isSongLiked(videoId) {
+  return Boolean(videoId && likedSongIds.has(videoId))
+}
+
+async function toggleCurrentSongLike() {
+  if (!currentSong?.id) {
+    return
+  }
+
+  const liked = isSongLiked(currentSong.id)
+  const nextLiked = !liked
+
+  if (nextLiked) {
+    likedSongIds.add(currentSong.id)
+  } else {
+    likedSongIds.delete(currentSong.id)
+  }
+
+  saveLikedSongIds()
+  updatePlayerControlLabels()
+  await recordListeningEvent(nextLiked ? 'like' : 'unlike')
+}
+
+function getCurrentPlaybackMetrics() {
+  if (playbackMode === 'local') {
+    const duration = Math.max(0, Math.floor(localAudio.duration || 0))
+    const secondsPlayed = Math.max(0, Math.floor(localAudio.currentTime || 0))
+    return {
+      secondsPlayed,
+      completionRatio: duration > 0 ? Math.min(1, secondsPlayed / duration) : 0,
+    }
+  }
+
+  if (ytPlayer && typeof ytPlayer.getDuration === 'function') {
+    const duration = Math.max(0, Math.floor(ytPlayer.getDuration() || 0))
+    const secondsPlayed = Math.max(0, Math.floor(ytPlayer.getCurrentTime?.() || 0))
+    return {
+      secondsPlayed,
+      completionRatio: duration > 0 ? Math.min(1, secondsPlayed / duration) : 0,
+    }
+  }
+
+  return { secondsPlayed: 0, completionRatio: 0 }
+}
+
+async function recordListeningEvent(eventType, song = currentSong) {
+  if (!song?.id) {
+    return
+  }
+
+  const { secondsPlayed, completionRatio } = getCurrentPlaybackMetrics()
+  try {
+    await fetch(`${BACKEND_BASE_URL}/api/events`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        videoId: song.id,
+        event: eventType,
+        secondsPlayed,
+        completionRatio,
+        apiKey: getApiKey(),
+        song,
+      }),
+    })
+  } catch {
+    // Ignore event recording failures so playback never blocks.
+  }
+}
+
+async function fetchNextRecommendation(currentVideoId) {
+  const key = getApiKey()
+  if (!key) {
+    return null
+  }
+
+  const url = new URL(`${BACKEND_BASE_URL}/api/recommendations`)
+  url.searchParams.set('key', key)
+  url.searchParams.set('limit', '20')
+  if (currentVideoId) {
+    url.searchParams.set('currentVideoId', currentVideoId)
+  }
+
+  const response = await fetch(url)
+  const payload = await response.json()
+  if (!response.ok) {
+    throw new Error(payload?.error || 'Failed to load recommendations.')
+  }
+
+  return payload.recommendations?.[0] || null
+}
+
+prevSongBtn.addEventListener('click', () => {
+  if (!currentSong) {
+    return
+  }
+
+  if (currentPlaylistId) {
+    const playlist = getPlaylistById(currentPlaylistId)
+    if (!playlist || !playlist.songs.length) {
+      return
+    }
+
+    const previousIndex = currentPlaylistIndex > 0 ? currentPlaylistIndex - 1 : 0
+    mountPlaylistSong(currentPlaylistId, previousIndex, true)
+    return
+  }
+
+  if (playbackMode === 'local') {
+    localAudio.currentTime = 0
+    void localAudio.play()
+    return
+  }
+
+  if (ytPlayer && typeof ytPlayer.seekTo === 'function') {
+    ytPlayer.seekTo(0, true)
+    ytPlayer.playVideo()
+  }
+})
+
+nextSongBtn.addEventListener('click', () => {
+  if (!currentSong) {
+    return
+  }
+
+  if (currentPlaylistId) {
+    const playlist = getPlaylistById(currentPlaylistId)
+    if (!playlist || !playlist.songs.length) {
+      return
+    }
+
+    const nextIndex = currentPlaylistIndex + 1 < playlist.songs.length ? currentPlaylistIndex + 1 : currentPlaylistIndex
+    if (nextIndex !== currentPlaylistIndex) {
+      void recordListeningEvent('skip')
+    }
+    mountPlaylistSong(currentPlaylistId, nextIndex, true)
+    return
+  }
+
+  if (playbackMode === 'local') {
+    localAudio.currentTime = Math.min(Math.floor(localAudio.duration || 0), Math.max(0, Math.floor(localAudio.currentTime || 0) + 10))
+    void localAudio.play()
+    return
+  }
+
+  if (ytPlayer && typeof ytPlayer.seekTo === 'function') {
+    const nextSeek = Math.min(Math.floor(ytPlayer.getDuration?.() || 0), Math.max(0, Math.floor(ytPlayer.getCurrentTime?.() || 0) + 10))
+    ytPlayer.seekTo(nextSeek, true)
+    ytPlayer.playVideo()
+  }
+})
+
 loopBtn.addEventListener('click', () => {
   if (!currentVideoId) {
     return
   }
 
-  if (currentPlaylistId) {
-    playlistLoopEnabled = !playlistLoopEnabled
-    updatePlayerControlLabels()
-    renderPlaylistDetail()
-    mountPlaylistSong(currentPlaylistId, currentPlaylistIndex, isPlaying)
+  cycleLoopMode()
+})
+
+likeBtn.addEventListener('click', async () => {
+  if (!currentVideoId) {
     return
   }
 
-  trackLoopEnabled = !trackLoopEnabled
-  updatePlayerControlLabels()
-  renderPlayerFrame()
+  await toggleCurrentSongLike()
 })
 
 addToPlaylistBtn.addEventListener('click', () => {
@@ -502,6 +719,93 @@ function setStatus(message, isError) {
   statusText.classList.toggle('status-error', isError)
 }
 
+function loadLastPlaybackSnapshot() {
+  try {
+    const raw = localStorage.getItem(LAST_PLAYBACK_KEY)
+    const parsed = raw ? JSON.parse(raw) : null
+    if (!parsed || typeof parsed !== 'object') {
+      return null
+    }
+
+    if (!parsed.song || typeof parsed.song.id !== 'string') {
+      return null
+    }
+
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+function getCurrentPlaybackTimeSeconds() {
+  if (playbackMode === 'local') {
+    return Math.max(0, Math.floor(localAudio.currentTime || 0))
+  }
+
+  if (ytPlayer && typeof ytPlayer.getCurrentTime === 'function') {
+    return Math.max(0, Math.floor(ytPlayer.getCurrentTime() || 0))
+  }
+
+  return 0
+}
+
+function persistPlaybackSnapshot() {
+  if (!currentSong?.id) {
+    return
+  }
+
+  const snapshot = {
+    song: currentSong,
+    currentVideoTitle,
+    currentPlaylistId,
+    currentPlaylistIndex,
+    selectedPlaylistId,
+    isPlaying,
+    seekSeconds: getCurrentPlaybackTimeSeconds(),
+    timestamp: Date.now(),
+  }
+
+  localStorage.setItem(LAST_PLAYBACK_KEY, JSON.stringify(snapshot))
+}
+
+function maybePersistOnSecond(second) {
+  if (!currentSong?.id) {
+    return
+  }
+
+  if (second === lastPersistedSecond) {
+    return
+  }
+
+  lastPersistedSecond = second
+  persistPlaybackSnapshot()
+}
+
+async function restoreLastPlaybackSnapshot() {
+  const snapshot = loadLastPlaybackSnapshot()
+  if (!snapshot?.song?.id) {
+    return
+  }
+
+  selectedPlaylistId = snapshot.selectedPlaylistId || selectedPlaylistId
+  const restoreIndex = Number.isFinite(snapshot.currentPlaylistIndex) ? snapshot.currentPlaylistIndex : 0
+  const shouldAutoplay = Boolean(snapshot.isPlaying)
+  pendingRestoreSeekSeconds = Math.max(0, Math.floor(snapshot.seekSeconds || 0))
+
+  if (snapshot.currentPlaylistId) {
+    const playlist = getPlaylistById(snapshot.currentPlaylistId)
+    if (playlist?.songs?.length) {
+      mountPlaylistSong(snapshot.currentPlaylistId, clamp(restoreIndex, 0, playlist.songs.length - 1), shouldAutoplay)
+      setStatus('Restored previous playback.', false)
+      return
+    }
+  }
+
+  const song = snapshot.song
+  mountPlayer(song.id, song.title || snapshot.currentVideoTitle || 'Track', shouldAutoplay, song)
+  setStatus('Restored previous playback.', false)
+}
+
 async function searchMusicVideos({ key, query }) {
   const url = new URL('https://www.googleapis.com/youtube/v3/search')
   url.searchParams.set('part', 'snippet')
@@ -520,21 +824,24 @@ async function searchMusicVideos({ key, query }) {
     throw new Error(apiError || 'YouTube API request failed.')
   }
 
-  return (payload.items || []).map((item) => ({
-    id: item.id.videoId,
-    title: item.snippet.title,
-    channel: item.snippet.channelTitle,
-    thumbnail: item.snippet.thumbnails?.medium?.url || '',
-  }))
+  return (payload.items || [])
+    .map((item) => ({
+      id: item.id.videoId,
+      title: item.snippet.title,
+      channel: item.snippet.channelTitle,
+      thumbnail: item.snippet.thumbnails?.medium?.url || '',
+    }))
+    .filter((video) => !isShortFormVideo(video))
 }
 
 function renderResults(videos) {
-  if (!videos.length) {
+  const filteredVideos = videos.filter((video) => !isShortFormVideo(video))
+  if (!filteredVideos.length) {
     resultsList.innerHTML = '<li class="empty">No music videos found for this query.</li>'
     return
   }
 
-  resultsList.innerHTML = videos
+  resultsList.innerHTML = filteredVideos
     .map(
       (video) => `
       <li>
@@ -564,6 +871,9 @@ function renderResults(videos) {
       const title = card.getAttribute('data-title')
       const channel = card.getAttribute('data-channel') || ''
       const thumbnail = card.getAttribute('data-thumbnail') || ''
+      if (currentSong?.id && currentSong.id !== videoId) {
+        void recordListeningEvent('skip')
+      }
       mountPlayer(videoId, title, true, { id: videoId, title: title || '', channel, thumbnail })
       currentPlaylistId = ''
       setStatus('Track loaded.', false)
@@ -606,18 +916,22 @@ function mountPlayer(videoId, title, shouldAutoplay = true, song = null) {
   }
 
   playPauseBtn.disabled = false
+  prevSongBtn.disabled = false
+  nextSongBtn.disabled = false
   loopBtn.disabled = false
   addToPlaylistBtn.disabled = false
   downloadBtn.disabled = false
   seekSlider.disabled = true
   updatePlayerControlLabels()
   renderPlayerFrame()
+  void recordListeningEvent('play', currentSong)
   loadCurrentMedia({
     videoId,
     autoplay: shouldAutoplay,
     song: currentSong,
     sourceLabel: 'Now playing from search results.',
   })
+  persistPlaybackSnapshot()
 }
 
 function mountPlaylistSong(playlistId, index, shouldAutoplay = true) {
@@ -636,12 +950,15 @@ function mountPlaylistSong(playlistId, index, shouldAutoplay = true) {
   currentSong = song
   isPlaying = shouldAutoplay
   playPauseBtn.disabled = false
+  prevSongBtn.disabled = false
+  nextSongBtn.disabled = false
   loopBtn.disabled = false
   addToPlaylistBtn.disabled = false
   downloadBtn.disabled = false
   seekSlider.disabled = true
   updatePlayerControlLabels()
   renderPlayerFrame()
+  void recordListeningEvent('play', currentSong)
   loadCurrentMedia({
     videoId: song.id,
     autoplay: shouldAutoplay,
@@ -650,6 +967,7 @@ function mountPlaylistSong(playlistId, index, shouldAutoplay = true) {
     playlistId,
     playlistIndex: normalizedIndex,
   })
+  persistPlaybackSnapshot()
 }
 
 function updatePlayerControlLabels() {
@@ -674,6 +992,9 @@ function updatePlayerControlLabels() {
   downloadBtn.title = downloaded ? 'This track is already downloaded' : 'Download'
   renderProgressMeterAfter(downloadBtn, songDownloadProgress, 'songDownloadProgress')
   const playIsPaused = !isPlaying
+  const hasSong = Boolean(currentSong)
+  prevSongBtn.disabled = !hasSong
+  nextSongBtn.disabled = !hasSong
   playPauseBtn.setAttribute('aria-label', playIsPaused ? 'Play' : 'Pause')
   playPauseBtn.title = playIsPaused ? 'Play' : 'Pause'
   const playIcon = playPauseBtn.querySelector('.play-toggle-icon')
@@ -690,13 +1011,31 @@ function updatePlayerControlLabels() {
         </svg>
       `
   }
-  const loopEnabled = currentPlaylistId ? playlistLoopEnabled : trackLoopEnabled
-  loopBtn.classList.toggle('icon-toggle-active', loopEnabled)
-  loopBtn.setAttribute('aria-label', loopEnabled ? 'Loop on' : 'Loop off')
-  loopBtn.title = loopEnabled ? 'Loop on' : 'Loop off'
+  const liked = isSongLiked(currentSong?.id)
+  likeBtn.disabled = !currentSong
+  likeBtn.classList.toggle('icon-toggle-active', liked)
+  likeBtn.classList.toggle('like-btn-liked', liked)
+  likeBtn.setAttribute('aria-label', liked ? 'Unlike song' : 'Like song')
+  likeBtn.title = liked ? 'Unlike song' : 'Like song'
+  const likeIcon = likeBtn.querySelector('.like-icon')
+  if (likeIcon) {
+    likeIcon.innerHTML = liked
+      ? '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21.35 10.55 20C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.5L12 21.35z"></path></svg>'
+      : '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.5L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3Zm-4.4 15.55-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5 18.5 5 20 6.5 20 8.5c0 2.89-3.14 5.74-7.9 10.05z"></path></svg>'
+  }
+  const loopLabel = loopMode === 'off' ? 'Loop off' : loopMode === 'playlist' ? 'Loop playlist' : 'Loop 1'
+  loopBtn.classList.toggle('icon-toggle-active', loopMode !== 'off')
+  loopBtn.classList.toggle('loop-mode-off', loopMode === 'off')
+  loopBtn.classList.toggle('loop-mode-playlist', loopMode === 'playlist')
+  loopBtn.classList.toggle('loop-mode-single', loopMode === 'single')
+  loopBtn.setAttribute('aria-label', loopLabel)
+  loopBtn.title = loopLabel
   const loopIcon = loopBtn.querySelector('.icon-toggle-symbol')
   if (loopIcon) {
-    loopIcon.textContent = loopEnabled ? '🔁' : '↻'
+    loopIcon.innerHTML =
+      loopMode === 'single'
+        ? '<span class="loop-one">1</span>'
+        : '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 7h9.2l-2.1-2.1L15.5 4l4 4-4 4-.4-.9 2.1-2.1H7a4 4 0 0 0-4 4v2H1v-2a6 6 0 0 1 6-6Zm10 10H7.8l2.1 2.1-.7.9-4-4 4-4 .7.9L7.8 15H17a4 4 0 0 0 4-4V9h2v2a6 6 0 0 1-6 6Z"></path></svg>'
   }
 }
 
@@ -950,6 +1289,16 @@ function configurePlayerPlayback(videoId, autoplay) {
     ytPlayer.cueVideoById(videoId)
   }
 
+  if (pendingRestoreSeekSeconds > 0) {
+    const seekSeconds = pendingRestoreSeekSeconds
+    window.setTimeout(() => {
+      if (ytPlayer && typeof ytPlayer.seekTo === 'function') {
+        ytPlayer.seekTo(seekSeconds, true)
+      }
+      pendingRestoreSeekSeconds = 0
+    }, 250)
+  }
+
   applyLowDataPlaybackQuality()
   window.setTimeout(() => {
     applyLowDataPlaybackQuality()
@@ -989,7 +1338,7 @@ function handlePlayerStateChange(event) {
 
   if (event.data === window.YT.PlayerState.ENDED) {
     stopPlayerTicker()
-    handlePlaybackEnded()
+    void handlePlaybackEnded()
   }
 }
 
@@ -1010,10 +1359,17 @@ function applyLowDataPlaybackQuality() {
   }
 }
 
-function handlePlaybackEnded() {
+async function handlePlaybackEnded() {
   if (currentPlaylistId) {
     const playlist = getPlaylistById(currentPlaylistId)
     if (!playlist || !playlist.songs.length) {
+      return
+    }
+
+    await recordListeningEvent('complete')
+
+    if (loopMode === 'single') {
+      mountPlaylistSong(playlist.id, currentPlaylistIndex, true)
       return
     }
 
@@ -1023,9 +1379,25 @@ function handlePlaybackEnded() {
       return
     }
 
-    if (playlistLoopEnabled) {
+    if (loopMode === 'playlist') {
       mountPlaylistSong(playlist.id, 0, true)
       return
+    }
+
+    try {
+      const recommendation = await fetchNextRecommendation(currentVideoId)
+      if (recommendation?.song?.id) {
+        mountPlayer(
+          recommendation.song.id,
+          recommendation.song.title || recommendation.title || 'Recommended track',
+          true,
+          recommendation.song,
+        )
+        setStatus(`Up next: ${recommendation.title || 'Recommended track'}`, false)
+        return
+      }
+    } catch (error) {
+      setStatus(error.message || 'No recommendation available.', true)
     }
 
     isPlaying = false
@@ -1033,9 +1405,27 @@ function handlePlaybackEnded() {
     return
   }
 
-  if (trackLoopEnabled) {
+  await recordListeningEvent('complete')
+
+  if (loopMode !== 'off') {
     mountPlayer(currentVideoId, currentVideoTitle, true, currentSong)
     return
+  }
+
+  try {
+    const recommendation = await fetchNextRecommendation(currentVideoId)
+    if (recommendation?.song?.id) {
+      mountPlayer(
+        recommendation.song.id,
+        recommendation.song.title || recommendation.title || 'Recommended track',
+        true,
+        recommendation.song,
+      )
+      setStatus(`Up next: ${recommendation.title || 'Recommended track'}`, false)
+      return
+    }
+  } catch (error) {
+    setStatus(error.message || 'No recommendation available.', true)
   }
 
   isPlaying = false
@@ -1076,6 +1466,7 @@ function syncSeekUi() {
   seekSlider.value = String(Math.min(currentTime, duration))
   currentTimeLabel.textContent = formatTime(currentTime)
   durationLabel.textContent = formatTime(duration)
+  maybePersistOnSecond(currentTime)
 }
 
 function syncLocalSeekUi() {
@@ -1085,6 +1476,7 @@ function syncLocalSeekUi() {
   seekSlider.value = String(Math.min(currentTime, duration))
   currentTimeLabel.textContent = formatTime(currentTime)
   durationLabel.textContent = formatTime(duration)
+  maybePersistOnSecond(currentTime)
 }
 
 function formatTime(seconds) {
@@ -1147,6 +1539,24 @@ function loadSavedVolume() {
   return clamp(Math.floor(raw), 0, 100)
 }
 
+function loadLikedSongIds() {
+  try {
+    const raw = localStorage.getItem(LIKED_SONG_IDS_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    if (!Array.isArray(parsed)) {
+      return []
+    }
+
+    return parsed.filter((id) => typeof id === 'string' && /^[a-zA-Z0-9_-]{11}$/.test(id))
+  } catch {
+    return []
+  }
+}
+
+function saveLikedSongIds() {
+  localStorage.setItem(LIKED_SONG_IDS_KEY, JSON.stringify([...likedSongIds]))
+}
+
 function loadAccentHue() {
   const raw = Number(localStorage.getItem(ACCENT_HUE_KEY))
   if (!Number.isFinite(raw)) {
@@ -1172,6 +1582,12 @@ function loadDownloadedSongIds() {
   } catch {
     return []
   }
+}
+
+function isShortFormVideo(video) {
+  const title = `${video?.title || ''}`
+  const channel = `${video?.channel || ''}`
+  return /(?:\bshorts?\b|\breels?\b|#shorts|#reels)/i.test(`${title} ${channel}`)
 }
 
 function saveDownloadedSongIds() {
@@ -1523,7 +1939,7 @@ function renderPlaylistDetail() {
 
     <div class="playlist-toolbar">
       <button id="playPlaylistBtn" type="button">Play Playlist</button>
-      <button id="playlistLoopBtn" type="button">${playlistLoopEnabled ? 'Loop On' : 'Loop Off'}</button>
+      <button id="playlistLoopBtn" type="button">${loopMode === 'off' ? 'Loop Off' : loopMode === 'playlist' ? 'Loop Playlist' : 'Loop 1'}</button>
       <button id="downloadAllPlaylistBtn" type="button" ${isDownloadingAll ? 'disabled' : ''}>${isDownloadingAll ? 'Downloading...' : 'Download All'}</button>
     </div>
 
@@ -1583,16 +1999,10 @@ function renderPlaylistDetail() {
     if (!playlist.songs.length) {
       return
     }
-
-    playlistLoopEnabled = false
     mountPlaylistSong(playlist.id, 0, true)
   })
   document.querySelector('#playlistLoopBtn')?.addEventListener('click', () => {
-    playlistLoopEnabled = !playlistLoopEnabled
-    renderPlaylistDetail()
-    if (currentPlaylistId === playlist.id) {
-      mountPlaylistSong(playlist.id, currentPlaylistIndex, isPlaying)
-    }
+    cycleLoopMode()
   })
   document.querySelector('#downloadAllPlaylistBtn')?.addEventListener('click', async () => {
     await downloadAllPlaylistSongs(playlist)
@@ -1622,7 +2032,9 @@ function renderPlaylistDetail() {
           return
         }
 
-        playlistLoopEnabled = false
+        if (currentSong?.id && currentSong.id !== song.id) {
+          void recordListeningEvent('skip')
+        }
         mountPlaylistSong(playlist.id, index, true)
       }
 
@@ -1833,3 +2245,4 @@ updatePlayerControlLabels()
 setActiveView('home')
 updateNetworkIndicator()
 void refreshDownloadedSongs()
+void restoreLastPlaybackSnapshot()

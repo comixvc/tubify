@@ -4,10 +4,14 @@ import os from 'os'
 import path from 'path'
 import { promises as fs } from 'fs'
 import { spawn } from 'child_process'
+import { createRecommendationService } from './recommendationService.js'
 
 const app = express()
 const PORT = Number(process.env.TUBIFY_SERVER_PORT || 8787)
 const DOWNLOAD_DIR = process.env.TUBIFY_DOWNLOAD_DIR || path.join(os.homedir(), 'Downloads', 'Tubify')
+const DATABASE_PATH = process.env.TUBIFY_DB_PATH || path.join(process.cwd(), 'data', 'tubify.sqlite')
+
+const recommendationService = await createRecommendationService({ databasePath: DATABASE_PATH })
 
 app.use(
   cors({
@@ -27,7 +31,72 @@ let ffmpegCommand = 'ffmpeg'
 let ytDlpVersion = 'unknown'
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'tubify-download-api' })
+  res.json({ ok: true, service: 'tubify-download-api', databasePath: DATABASE_PATH })
+})
+
+app.post('/api/events', async (req, res) => {
+  try {
+    const result = await recommendationService.recordEvent(req.body)
+    res.json(result)
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : 'Failed to record event.',
+    })
+  }
+})
+
+app.get('/api/preferences', async (_req, res) => {
+  try {
+    const preferences = await recommendationService.getPreferences()
+    res.json({ ok: true, preferences })
+  } catch (error) {
+    res.status(500).json({
+      error: error instanceof Error ? error.message : 'Failed to load preferences.',
+    })
+  }
+})
+
+app.get('/api/history', async (_req, res) => {
+  try {
+    const history = await recommendationService.getHistory()
+    res.json({ ok: true, history })
+  } catch (error) {
+    res.status(500).json({
+      error: error instanceof Error ? error.message : 'Failed to load history.',
+    })
+  }
+})
+
+app.get('/api/recommendations', async (req, res) => {
+  try {
+    const recommendations = await recommendationService.getRecommendations({
+      apiKey: `${req.query?.key || process.env.YOUTUBE_API_KEY || ''}`.trim(),
+      currentVideoId: `${req.query?.currentVideoId || ''}`.trim(),
+      limit: Number(req.query?.limit || 20),
+    })
+
+    res.json({ ok: true, recommendations })
+  } catch (error) {
+    res.status(500).json({
+      error: error instanceof Error ? error.message : 'Failed to load recommendations.',
+    })
+  }
+})
+
+app.post('/api/recommendations/refresh', async (req, res) => {
+  try {
+    const recommendations = await recommendationService.refreshRecommendations({
+      apiKey: `${req.body?.key || process.env.YOUTUBE_API_KEY || ''}`.trim(),
+      currentVideoId: `${req.body?.currentVideoId || ''}`.trim(),
+      limit: Number(req.body?.limit || 20),
+    })
+
+    res.json({ ok: true, recommendations })
+  } catch (error) {
+    res.status(500).json({
+      error: error instanceof Error ? error.message : 'Failed to refresh recommendations.',
+    })
+  }
 })
 
 app.get('/api/downloads', async (_req, res) => {
