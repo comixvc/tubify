@@ -6,6 +6,8 @@ const CACHE_KEY = 'main'
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000
 const HALF_LIFE_MS = 30 * 24 * 60 * 60 * 1000
 const MAX_HISTORY_LOOKBACK = 80
+const MAX_AUTOPLAY_RECOMMENDATION_DURATION_SECONDS = 5 * 60
+const PLAYLIST_PREFERENCE_BOOST = 2.5
 
 const EVENT_WEIGHTS = {
   play: 1,
@@ -127,12 +129,15 @@ export async function createRecommendationService({ databasePath }) {
     async getHistory() {
       return getHistory(db, statements)
     },
-    async getRecommendations({ apiKey, currentVideoId = '', limit = 20, forceRefresh = false } = {}) {
+    async getRecommendations({ apiKey, currentVideoId = '', limit = 20, forceRefresh = false, searchSource = 'api', excludeVideoIds = [], preferredVideoIds = [] } = {}) {
       return getRecommendations(db, statements, {
         apiKey,
         currentVideoId,
         limit,
         forceRefresh,
+        searchSource,
+        excludeVideoIds,
+        preferredVideoIds,
       })
     },
     async refreshRecommendations(options = {}) {
@@ -239,7 +244,8 @@ async function recordEvent(db, statements, payload) {
     statements.markPlayedHistory.run(videoId)
   }
 
-  statements.markCacheDirty.run(CACHE_KEY)
+  statements.markCacheDirty.run(`${CACHE_KEY}:api`)
+  statements.markCacheDirty.run(`${CACHE_KEY}:web`)
 
   return {
     ok: true,
@@ -276,20 +282,24 @@ function getHistory(db, statements) {
   }))
 }
 
-async function getRecommendations(db, statements, { apiKey, currentVideoId = '', limit = 20, forceRefresh = false } = {}) {
+async function getRecommendations(db, statements, { apiKey, currentVideoId = '', limit = 20, forceRefresh = false, searchSource = 'api', excludeVideoIds = [], preferredVideoIds = [] } = {}) {
   const normalizedLimit = clampInteger(Number(limit || 20), 1, 40)
   const normalizedCurrentVideoId = normalizeVideoId(currentVideoId)
+  const normalizedExcludedVideoIds = normalizeExcludedVideoIds(excludeVideoIds)
+  const normalizedPreferredVideoIds = normalizeExcludedVideoIds(preferredVideoIds)
+  const source = normalizeRecommendationSource(searchSource)
+  const cacheKey = `${CACHE_KEY}:${source}`
   const now = Date.now()
 
-  const cached = statements.selectCache.get(CACHE_KEY)
+  const cached = statements.selectCache.get(cacheKey)
   if (!forceRefresh && cached && Number(cached.dirty) === 0 && now - Date.parse(cached.generated_at) < CACHE_TTL_MS) {
     const cachedRecommendations = safeParseJson(cached.payload, [])
-    return filterAndTrimRecommendations(cachedRecommendations, normalizedCurrentVideoId, normalizedLimit)
+    return filterAndTrimRecommendations(cachedRecommendations, normalizedCurrentVideoId, normalizedLimit, normalizedExcludedVideoIds)
   }
 
-  if (!apiKey) {
+  if (source === 'api' && !apiKey) {
     if (cached?.payload) {
-      return filterAndTrimRecommendations(safeParseJson(cached.payload, []), normalizedCurrentVideoId, normalizedLimit)
+      return filterAndTrimRecommendations(safeParseJson(cached.payload, []), normalizedCurrentVideoId, normalizedLimit, normalizedExcludedVideoIds)
     }
     throw new Error('Missing YouTube API key for recommendations.')
   }
@@ -300,12 +310,17 @@ async function getRecommendations(db, statements, { apiKey, currentVideoId = '',
   if (normalizedCurrentVideoId) {
     recentShownIds.add(normalizedCurrentVideoId)
   }
+  for (const excludedVideoId of normalizedExcludedVideoIds) {
+    recentShownIds.add(excludedVideoId)
+  }
 
   const candidateQueries = buildCandidateQueries(preferences)
   const candidateMap = new Map()
 
   for (const query of candidateQueries) {
-    const items = await searchYouTubeVideos(apiKey, query.query)
+    const items = source === 'web'
+      ? await searchYouTubeWebVideos(query.query)
+      : await searchYouTubeVideos(apiKey, query.query)
     for (const item of items) {
       if (!item?.videoId || recentShownIds.has(item.videoId) || candidateMap.has(item.videoId)) {
         continue
@@ -323,7 +338,7 @@ async function getRecommendations(db, statements, { apiKey, currentVideoId = '',
     throw new Error('No recommendation candidates were found.')
   }
 
-  const metadataMap = await fetchVideoMetadataBatch(apiKey, candidateIds)
+  const metadataMap = apiKey ? await fetchVideoMetadataBatch(apiKey, candidateIds) : new Map()
   const rankedCandidates = candidateIds
     .map((videoId) => {
       const candidate = candidateMap.get(videoId)
@@ -336,6 +351,7 @@ async function getRecommendations(db, statements, { apiKey, currentVideoId = '',
         preferences,
         recentHistory,
         recentShownIds,
+        preferredVideoIds: normalizedPreferredVideoIds,
       })
     })
     .filter(Boolean)
@@ -368,7 +384,7 @@ async function getRecommendations(db, statements, { apiKey, currentVideoId = '',
     },
   }))
 
-  statements.upsertCache.run(CACHE_KEY, JSON.stringify(response), new Date().toISOString())
+  statements.upsertCache.run(cacheKey, JSON.stringify(response), new Date().toISOString())
   db.transaction((items) => {
     const shownAt = new Date().toISOString()
     for (const item of items) {
@@ -376,7 +392,11 @@ async function getRecommendations(db, statements, { apiKey, currentVideoId = '',
     }
   })(response)
 
-  return filterAndTrimRecommendations(response, normalizedCurrentVideoId, normalizedLimit)
+  return filterAndTrimRecommendations(response, normalizedCurrentVideoId, normalizedLimit, normalizedExcludedVideoIds)
+}
+
+function normalizeRecommendationSource(source) {
+  return `${source || ''}`.toLowerCase() === 'web' ? 'web' : 'api'
 }
 
 function upsertSong(statements, song, timestamp) {
@@ -554,6 +574,197 @@ async function searchYouTubeVideos(apiKey, query) {
     .filter((item) => item.videoId && !isShortFormVideo(item))
 }
 
+async function searchYouTubeWebVideos(query) {
+  const url = new URL('https://www.youtube.com/results')
+  url.searchParams.set('search_query', `${query} music`)
+  url.searchParams.set('sp', 'EgIQAQ==')
+
+  const response = await fetch(url, {
+    headers: {
+      'Accept-Language': 'en-US,en;q=0.9',
+      'User-Agent':
+        'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+    },
+  })
+
+  if (!response.ok) {
+    throw new Error(`YouTube web search failed (${response.status}).`)
+  }
+
+  const html = await response.text()
+  const initialData = extractYouTubeInitialData(html)
+  if (!initialData) {
+    throw new Error('Failed to parse YouTube web search response.')
+  }
+
+  const renderers = []
+  collectVideoRenderers(initialData, renderers, 80)
+
+  return renderers
+    .map((renderer) => mapVideoRenderer(renderer))
+    .filter((item) => item?.videoId && !isShortFormVideo(item))
+}
+
+function extractYouTubeInitialData(html) {
+  const markers = ['var ytInitialData = ', 'window["ytInitialData"] = ', 'ytInitialData = ']
+  for (const marker of markers) {
+    const start = html.indexOf(marker)
+    if (start < 0) {
+      continue
+    }
+
+    const json = extractJsonObject(html, start + marker.length)
+    if (!json) {
+      continue
+    }
+
+    try {
+      return JSON.parse(json)
+    } catch {
+      // Try next marker.
+    }
+  }
+
+  return null
+}
+
+function extractJsonObject(source, startIndex) {
+  const firstBrace = source.indexOf('{', startIndex)
+  if (firstBrace < 0) {
+    return null
+  }
+
+  let depth = 0
+  let inString = false
+  let escaped = false
+
+  for (let index = firstBrace; index < source.length; index += 1) {
+    const char = source[index]
+    if (inString) {
+      if (escaped) {
+        escaped = false
+      } else if (char === '\\') {
+        escaped = true
+      } else if (char === '"') {
+        inString = false
+      }
+      continue
+    }
+
+    if (char === '"') {
+      inString = true
+      continue
+    }
+
+    if (char === '{') {
+      depth += 1
+      continue
+    }
+
+    if (char === '}') {
+      depth -= 1
+      if (depth === 0) {
+        return source.slice(firstBrace, index + 1)
+      }
+    }
+  }
+
+  return null
+}
+
+function collectVideoRenderers(node, output, maxResults) {
+  if (!node || output.length >= maxResults) {
+    return
+  }
+
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      if (output.length >= maxResults) {
+        break
+      }
+      collectVideoRenderers(item, output, maxResults)
+    }
+    return
+  }
+
+  if (typeof node !== 'object') {
+    return
+  }
+
+  if (node.videoRenderer) {
+    output.push(node.videoRenderer)
+  }
+
+  for (const value of Object.values(node)) {
+    if (output.length >= maxResults) {
+      break
+    }
+    collectVideoRenderers(value, output, maxResults)
+  }
+}
+
+function mapVideoRenderer(renderer) {
+  const videoId = normalizeVideoId(renderer?.videoId || '')
+  if (!videoId) {
+    return null
+  }
+
+  const thumbs = Array.isArray(renderer?.thumbnail?.thumbnails) ? renderer.thumbnail.thumbnails : []
+  const bestThumb = thumbs[thumbs.length - 1] || thumbs[0] || {}
+  const title = readRendererText(renderer?.title)
+  if (!title) {
+    return null
+  }
+
+  return {
+    videoId,
+    title,
+    channel: readRendererText(renderer?.ownerText) || readRendererText(renderer?.longBylineText) || 'YouTube',
+    thumbnail: bestThumb.url || '',
+    thumbnailWidth: Number(bestThumb.width || 0),
+    thumbnailHeight: Number(bestThumb.height || 0),
+    durationSeconds: parseClockDurationToSeconds(readRendererText(renderer?.lengthText)),
+    badgeText: readRendererText(renderer?.headline),
+    publishedAt: '',
+  }
+}
+
+function readRendererText(node) {
+  if (!node) {
+    return ''
+  }
+  if (typeof node.simpleText === 'string') {
+    return node.simpleText
+  }
+  if (Array.isArray(node.runs)) {
+    return node.runs.map((run) => run?.text || '').join('').trim()
+  }
+  return ''
+}
+
+function parseClockDurationToSeconds(value) {
+  const text = `${value || ''}`.trim()
+  if (!text) {
+    return 0
+  }
+
+  const parts = text.split(':').map((part) => Number(part.trim()))
+  if (!parts.length || parts.some((part) => !Number.isFinite(part) || part < 0)) {
+    return 0
+  }
+
+  if (parts.length === 3) {
+    return parts[0] * 3600 + parts[1] * 60 + parts[2]
+  }
+  if (parts.length === 2) {
+    return parts[0] * 60 + parts[1]
+  }
+  if (parts.length === 1) {
+    return parts[0]
+  }
+  return 0
+}
+
 async function fetchVideoMetadata(apiKey, videoId) {
   const metadataMap = await fetchVideoMetadataBatch(apiKey, [videoId])
   return metadataMap.get(videoId) || {}
@@ -600,10 +811,17 @@ async function fetchVideoMetadataBatch(apiKey, videoIds) {
   return metadataMap
 }
 
-function scoreCandidate({ videoId, metadata, searchSnippet, querySource, preferences, recentHistory, recentShownIds }) {
+function scoreCandidate({ videoId, metadata, searchSnippet, querySource, preferences, recentHistory, recentShownIds, preferredVideoIds = new Set() }) {
   const title = metadata.title || searchSnippet.title || ''
   const channel = metadata.channelName || searchSnippet.channel || ''
   const thumbnail = metadata.thumbnailUrl || searchSnippet.thumbnail || ''
+  const durationSeconds = Number(metadata.duration || searchSnippet.durationSeconds || 0)
+
+  // Keep autoplay recommendations short enough for continuous listening sessions.
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0 || durationSeconds > MAX_AUTOPLAY_RECOMMENDATION_DURATION_SECONDS) {
+    return null
+  }
+
   const tags = Array.isArray(metadata.tags) ? metadata.tags : []
   const category = normalizePreferenceValue(metadata.category || '')
   const language = normalizePreferenceValue(metadata.language || '')
@@ -619,6 +837,7 @@ function scoreCandidate({ videoId, metadata, searchSnippet, querySource, prefere
   const behaviorSimilarity = getBehaviorSimilarity(candidateTokens, recentHistory, preferences)
   const freshnessBonus = getFreshnessBonus(metadata.publishedAt || searchSnippet.publishedAt || '')
   const repetitionPenalty = getRepetitionPenalty(videoId, recentShownIds)
+  const playlistAffinityScore = preferredVideoIds.has(videoId) ? 1 : 0
 
   const finalScore =
     artistScore * 5 +
@@ -626,6 +845,7 @@ function scoreCandidate({ videoId, metadata, searchSnippet, querySource, prefere
     languageScore * 2 +
     categoryScore * 1 +
     behaviorSimilarity * 3 +
+    playlistAffinityScore * PLAYLIST_PREFERENCE_BOOST +
     freshnessBonus * 1 -
     repetitionPenalty * 4 +
     titleScore * 1.5
@@ -650,6 +870,7 @@ function scoreCandidate({ videoId, metadata, searchSnippet, querySource, prefere
     behaviorSimilarity,
     freshnessBonus,
     repetitionPenalty,
+    playlistAffinityScore,
     titleScore,
     finalScore,
     bucketRank,
@@ -838,9 +1059,26 @@ function buildReason({ artistScore, tagScore, languageScore, categoryScore, titl
   return 'Based on your recent listening.'
 }
 
-function filterAndTrimRecommendations(recommendations, currentVideoId, limit) {
-  const filtered = recommendations.filter((item) => item.videoId !== currentVideoId)
+function filterAndTrimRecommendations(recommendations, currentVideoId, limit, excludedVideoIds = new Set()) {
+  const blocked = excludedVideoIds instanceof Set ? excludedVideoIds : normalizeExcludedVideoIds(excludedVideoIds)
+  const filtered = recommendations.filter((item) => item.videoId !== currentVideoId && !blocked.has(item.videoId))
   return filtered.slice(0, limit)
+}
+
+function normalizeExcludedVideoIds(excludeVideoIds) {
+  const source = Array.isArray(excludeVideoIds)
+    ? excludeVideoIds
+    : `${excludeVideoIds || ''}`.split(',')
+
+  const normalized = new Set()
+  for (const candidate of source) {
+    const videoId = normalizeVideoId(candidate)
+    if (videoId) {
+      normalized.add(videoId)
+    }
+  }
+
+  return normalized
 }
 
 function normalizeSongPayload(song, videoId) {
@@ -895,8 +1133,23 @@ function normalizePreferenceValue(value) {
 }
 
 function isShortFormVideo(video) {
-  const text = `${video?.title || ''} ${video?.channel || ''}`
-  return /(?:\bshorts?\b|\breels?\b|#shorts|#reels)/i.test(text)
+  const text = `${video?.title || ''} ${video?.channel || ''} ${video?.badgeText || ''}`
+  if (/(?:\bshorts?\b|\breels?\b|#shorts|#reels|\bvertical\b|\bportrait\b|9\s*[:x]\s*16)/i.test(text)) {
+    return true
+  }
+
+  const durationSeconds = Number(video?.durationSeconds || 0)
+  if (Number.isFinite(durationSeconds) && durationSeconds > 0 && durationSeconds <= 70) {
+    return true
+  }
+
+  const width = Number(video?.thumbnailWidth || 0)
+  const height = Number(video?.thumbnailHeight || 0)
+  if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 && height > width * 1.12) {
+    return true
+  }
+
+  return false
 }
 
 function normalizeScore(score) {

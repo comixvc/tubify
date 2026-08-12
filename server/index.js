@@ -73,6 +73,9 @@ app.get('/api/recommendations', async (req, res) => {
       apiKey: `${req.query?.key || process.env.YOUTUBE_API_KEY || ''}`.trim(),
       currentVideoId: `${req.query?.currentVideoId || ''}`.trim(),
       limit: Number(req.query?.limit || 20),
+      searchSource: `${req.query?.source || 'api'}`.trim(),
+      excludeVideoIds: parseVideoIdList(req.query?.excludeVideoIds),
+      preferredVideoIds: parseVideoIdList(req.query?.preferredVideoIds),
     })
 
     res.json({ ok: true, recommendations })
@@ -89,12 +92,33 @@ app.post('/api/recommendations/refresh', async (req, res) => {
       apiKey: `${req.body?.key || process.env.YOUTUBE_API_KEY || ''}`.trim(),
       currentVideoId: `${req.body?.currentVideoId || ''}`.trim(),
       limit: Number(req.body?.limit || 20),
+      searchSource: `${req.body?.source || 'api'}`.trim(),
+      excludeVideoIds: parseVideoIdList(req.body?.excludeVideoIds),
+      preferredVideoIds: parseVideoIdList(req.body?.preferredVideoIds),
     })
 
     res.json({ ok: true, recommendations })
   } catch (error) {
     res.status(500).json({
       error: error instanceof Error ? error.message : 'Failed to refresh recommendations.',
+    })
+  }
+})
+
+app.get('/api/web-search', async (req, res) => {
+  const query = `${req.query?.q || ''}`.trim()
+  const limit = clampInteger(Number(req.query?.limit || 20), 1, 30)
+  if (!query) {
+    res.status(400).json({ error: 'Missing search query.' })
+    return
+  }
+
+  try {
+    const videos = await searchYouTubeWebMusic(query, limit)
+    res.json({ ok: true, videos })
+  } catch (error) {
+    res.status(500).json({
+      error: error instanceof Error ? error.message : 'YouTube web search failed.',
     })
   }
 })
@@ -254,6 +278,18 @@ function extractVideoIdFromFileName(fileName) {
   return match ? match[1] : null
 }
 
+function parseVideoIdList(value) {
+  const values = Array.isArray(value)
+    ? value
+    : `${value || ''}`.split(',')
+
+  const ids = values
+    .map((item) => `${item || ''}`.trim())
+    .filter((item) => /^[a-zA-Z0-9_-]{11}$/.test(item))
+
+  return [...new Set(ids)]
+}
+
 async function resolveCommand(commandName, envOverride, fallbackCandidates = [], probeArgs = ['--version']) {
   const candidates = []
   if (envOverride) {
@@ -384,4 +420,244 @@ function sanitizeFileName(value) {
     .trim()
     .replace(/\s+/g, '_')
     .slice(0, 120)
+}
+
+async function searchYouTubeWebMusic(query, limit) {
+  const url = new URL('https://www.youtube.com/results')
+  // Video filter + "music" keyword keeps results focused on songs rather than channels/playlists.
+  url.searchParams.set('search_query', `${query} music`)
+  url.searchParams.set('sp', 'EgIQAQ%3D%3D')
+
+  const response = await fetch(url, {
+    headers: {
+      'Accept-Language': 'en-US,en;q=0.9',
+      'User-Agent':
+        'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+    },
+  })
+
+  if (!response.ok) {
+    throw new Error(`YouTube web search request failed (${response.status}).`)
+  }
+
+  const html = await response.text()
+  const initialData = extractYouTubeInitialData(html)
+  if (!initialData) {
+    throw new Error('Unable to parse YouTube web search results.')
+  }
+
+  const renderers = []
+  collectVideoRenderers(initialData, renderers, limit * 5)
+
+  const videos = []
+  for (const renderer of renderers) {
+    const video = mapVideoRenderer(renderer)
+    if (!video) {
+      continue
+    }
+    if (isShortOrReelVideo(video)) {
+      continue
+    }
+
+    videos.push(video)
+    if (videos.length >= limit) {
+      break
+    }
+  }
+
+  return videos
+}
+
+function extractYouTubeInitialData(html) {
+  const markers = ['var ytInitialData = ', 'window["ytInitialData"] = ', 'ytInitialData = ']
+  for (const marker of markers) {
+    const start = html.indexOf(marker)
+    if (start < 0) {
+      continue
+    }
+
+    const jsonStart = start + marker.length
+    const json = extractJsonObject(html, jsonStart)
+    if (!json) {
+      continue
+    }
+
+    try {
+      return JSON.parse(json)
+    } catch {
+      // Try next marker.
+    }
+  }
+
+  return null
+}
+
+function extractJsonObject(source, startIndex) {
+  let depth = 0
+  let inString = false
+  let escaped = false
+  let started = false
+
+  for (let index = startIndex; index < source.length; index += 1) {
+    const char = source[index]
+    if (!started) {
+      if (char === '{') {
+        started = true
+        depth = 1
+      }
+      continue
+    }
+
+    if (inString) {
+      if (escaped) {
+        escaped = false
+      } else if (char === '\\') {
+        escaped = true
+      } else if (char === '"') {
+        inString = false
+      }
+      continue
+    }
+
+    if (char === '"') {
+      inString = true
+      continue
+    }
+
+    if (char === '{') {
+      depth += 1
+      continue
+    }
+
+    if (char === '}') {
+      depth -= 1
+      if (depth === 0) {
+        return source.slice(source.indexOf('{', startIndex), index + 1)
+      }
+    }
+  }
+
+  return null
+}
+
+function collectVideoRenderers(node, output, maxResults) {
+  if (!node || output.length >= maxResults) {
+    return
+  }
+
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      if (output.length >= maxResults) {
+        break
+      }
+      collectVideoRenderers(item, output, maxResults)
+    }
+    return
+  }
+
+  if (typeof node !== 'object') {
+    return
+  }
+
+  if (node.videoRenderer) {
+    output.push(node.videoRenderer)
+  }
+
+  for (const value of Object.values(node)) {
+    if (output.length >= maxResults) {
+      break
+    }
+    collectVideoRenderers(value, output, maxResults)
+  }
+}
+
+function mapVideoRenderer(renderer) {
+  const id = `${renderer?.videoId || ''}`.trim()
+  if (!/^[a-zA-Z0-9_-]{11}$/.test(id)) {
+    return null
+  }
+
+  const title = readRendererText(renderer?.title)
+  const channel = readRendererText(renderer?.ownerText) || readRendererText(renderer?.longBylineText)
+  const thumbs = Array.isArray(renderer?.thumbnail?.thumbnails) ? renderer.thumbnail.thumbnails : []
+  const bestThumb = thumbs[thumbs.length - 1] || thumbs[0] || {}
+  const thumbnail = bestThumb.url || ''
+  const durationText = readRendererText(renderer?.lengthText)
+  const durationSeconds = parseClockDurationToSeconds(durationText)
+
+  if (!title) {
+    return null
+  }
+
+  return {
+    id,
+    title,
+    channel: channel || 'YouTube',
+    thumbnail,
+    thumbnailWidth: Number(bestThumb.width || 0),
+    thumbnailHeight: Number(bestThumb.height || 0),
+    durationSeconds,
+    badgeText: readRendererText(renderer?.headline) || '',
+  }
+}
+
+function readRendererText(node) {
+  if (!node) {
+    return ''
+  }
+  if (typeof node.simpleText === 'string') {
+    return node.simpleText
+  }
+  if (Array.isArray(node.runs)) {
+    return node.runs.map((run) => run?.text || '').join('').trim()
+  }
+  return ''
+}
+
+function isShortOrReelVideo(video) {
+  const text = `${video?.title || ''} ${video?.channel || ''} ${video?.badgeText || ''}`
+  if (/(?:\bshorts?\b|\breels?\b|#shorts|#reels|\bvertical\b|\bportrait\b|9\s*[:x]\s*16)/i.test(text)) {
+    return true
+  }
+
+  const durationSeconds = Number(video?.durationSeconds || 0)
+  if (Number.isFinite(durationSeconds) && durationSeconds > 0 && durationSeconds <= 70) {
+    return true
+  }
+
+  const width = Number(video?.thumbnailWidth || 0)
+  const height = Number(video?.thumbnailHeight || 0)
+  if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 && height > width * 1.12) {
+    return true
+  }
+
+  return false
+}
+
+function parseClockDurationToSeconds(value) {
+  const text = `${value || ''}`.trim()
+  if (!text) {
+    return 0
+  }
+  const parts = text.split(':').map((part) => Number(part.trim()))
+  if (!parts.length || parts.some((part) => !Number.isFinite(part) || part < 0)) {
+    return 0
+  }
+  if (parts.length === 3) {
+    return parts[0] * 3600 + parts[1] * 60 + parts[2]
+  }
+  if (parts.length === 2) {
+    return parts[0] * 60 + parts[1]
+  }
+  if (parts.length === 1) {
+    return parts[0]
+  }
+  return 0
+}
+
+function clampInteger(value, min, max) {
+  if (!Number.isFinite(value)) {
+    return min
+  }
+  return Math.max(min, Math.min(max, Math.trunc(value)))
 }

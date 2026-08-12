@@ -13,6 +13,8 @@ app.innerHTML = `
       <nav class="sidebar-nav" aria-label="Sections">
         <button id="homeNavBtn" type="button" class="nav-btn nav-btn-active">Home</button>
         <button id="playlistsNavBtn" type="button" class="nav-btn">Playlists</button>
+        <button id="likedNavBtn" type="button" class="nav-btn">Liked</button>
+        <button id="historyNavBtn" type="button" class="nav-btn">History</button>
         <button id="settingsNavBtn" type="button" class="nav-btn">Settings</button>
       </nav>
 
@@ -72,27 +74,56 @@ app.innerHTML = `
 
       <div id="settingsView" hidden>
         <section class="panel playlist-manager">
-          <div class="panel-head">
-            <h3>Settings</h3>
-            <span class="panel-note">Customize accent color.</span>
-          </div>
-
           <div class="playlist-layout">
             <div class="playlist-list-column">
-              <div class="playlist-list empty-state">Theme tools</div>
+              <div class="playlist-list empty-state"></div>
             </div>
 
             <div class="playlist-detail-column">
-              <div class="playlist-detail settings-accent-panel">
-                <div class="panel-head">
-                  <h4>Accent Color (Hue)</h4>
-                  <span id="accentPreviewText" class="panel-note">hsl(174, 84%, 32%)</span>
+              <div class="settings-panel-stack">
+                <div class="settings-box settings-accent-panel">
+                  <div class="panel-head">
+                    <h4>Accent Color (Hue)</h4>
+                    <span id="accentPreviewText" class="panel-note">hsl(174, 84%, 32%)</span>
+                  </div>
+                  <div class="settings-slider-row">
+                    <label for="accentHueSlider">Hue</label>
+                    <input id="accentHueSlider" type="range" min="0" max="360" step="1" value="174" />
+                  </div>
+                  <button id="resetAccentBtn" type="button" class="mini-btn">Reset Accent</button>
                 </div>
-                <div class="settings-slider-row">
-                  <label for="accentHueSlider">Hue</label>
-                  <input id="accentHueSlider" type="range" min="0" max="360" step="1" value="174" />
+
+                <div class="settings-box settings-input-row">
+                  <h4>YouTube API</h4>
+                  <label for="youtubeApiKeyInput">YouTube API key</label>
+                  <input id="youtubeApiKeyInput" type="text" placeholder="Leave empty to use fallback key" autocomplete="off" spellcheck="false" />
+                  <small class="panel-note">Stored locally. Empty value uses built-in fallback.</small>
+                  <div class="settings-toggle-content">
+                    <label for="searchSourceToggle">Use API / Use YouTube web</label>
+                    <div class="settings-toggle-control">
+                      <input id="searchSourceToggle" type="checkbox" role="switch" aria-label="Use API search" />
+                      <span id="searchSourceState" class="panel-note">Use API</span>
+                    </div>
+                  </div>
                 </div>
-                <button id="resetAccentBtn" type="button" class="mini-btn">Reset Accent</button>
+
+                <div class="settings-box settings-toggle-row">
+                  <h4>Recommendations</h4>
+                  <div class="settings-toggle-content">
+                    <label for="recommendationAutoplayToggle">Recommendation engine / auto play</label>
+                    <div class="settings-toggle-control">
+                      <input id="recommendationAutoplayToggle" type="checkbox" role="switch" aria-label="Enable recommendation auto play" />
+                      <span id="recommendationAutoplayState" class="panel-note">Off</span>
+                    </div>
+                  </div>
+                  <div class="settings-toggle-content">
+                    <label for="recommendationSourceWebToggle">Use youtube.com for recommendation engine</label>
+                    <div class="settings-toggle-control">
+                      <input id="recommendationSourceWebToggle" type="checkbox" role="switch" aria-label="Use youtube.com for recommendation engine" />
+                      <span id="recommendationSourceWebState" class="panel-note">On</span>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -119,6 +150,28 @@ app.innerHTML = `
               <div id="playlistDetail" class="playlist-detail empty-state">Create or select a playlist.</div>
             </div>
           </div>
+        </section>
+      </div>
+
+      <div id="likedView" hidden>
+        <section class="panel">
+          <div class="panel-head">
+            <h3>Liked Songs</h3>
+            <span id="likedCountNote" class="panel-note">0 song(s)</span>
+          </div>
+          <ul id="likedSongsList" class="results"></ul>
+        </section>
+      </div>
+
+      <div id="historyView" hidden>
+        <section class="panel">
+          <div class="panel-head">
+            <h3>History</h3>
+            <div class="row">
+              <button id="refreshHistoryBtn" type="button" class="mini-btn">Refresh</button>
+            </div>
+          </div>
+          <ul id="historyList" class="results"></ul>
         </section>
       </div>
     </section>
@@ -200,10 +253,14 @@ const searchSuggestions = document.querySelector('#searchSuggestions')
 const resultsList = document.querySelector('#results')
 const homeNavBtn = document.querySelector('#homeNavBtn')
 const playlistsNavBtn = document.querySelector('#playlistsNavBtn')
+const likedNavBtn = document.querySelector('#likedNavBtn')
+const historyNavBtn = document.querySelector('#historyNavBtn')
 const settingsNavBtn = document.querySelector('#settingsNavBtn')
 const homeView = document.querySelector('#homeView')
 const settingsView = document.querySelector('#settingsView')
 const playlistsView = document.querySelector('#playlistsView')
+const likedView = document.querySelector('#likedView')
+const historyView = document.querySelector('#historyView')
 const pageTitle = document.querySelector('#pageTitle')
 const pageDescription = document.querySelector('#pageDescription')
 const newPlaylistBtn = document.querySelector('#newPlaylistBtn')
@@ -212,6 +269,10 @@ const playlistDetail = document.querySelector('#playlistDetail')
 const exportPlaylistsBtn = document.querySelector('#exportPlaylistsBtn')
 const importPlaylistsBtn = document.querySelector('#importPlaylistsBtn')
 const importFileInput = document.querySelector('#importFileInput')
+const likedSongsList = document.querySelector('#likedSongsList')
+const likedCountNote = document.querySelector('#likedCountNote')
+const historyList = document.querySelector('#historyList')
+const refreshHistoryBtn = document.querySelector('#refreshHistoryBtn')
 const playerBox = document.querySelector('#player')
 const playerTitle = document.querySelector('#playerTitle')
 const playerMeta = document.querySelector('#playerMeta')
@@ -238,6 +299,13 @@ const downloadedCountText = document.querySelector('#downloadedCountText')
 const accentHueSlider = document.querySelector('#accentHueSlider')
 const accentPreviewText = document.querySelector('#accentPreviewText')
 const resetAccentBtn = document.querySelector('#resetAccentBtn')
+const youtubeApiKeyInput = document.querySelector('#youtubeApiKeyInput')
+const searchSourceToggle = document.querySelector('#searchSourceToggle')
+const searchSourceState = document.querySelector('#searchSourceState')
+const recommendationAutoplayToggle = document.querySelector('#recommendationAutoplayToggle')
+const recommendationAutoplayState = document.querySelector('#recommendationAutoplayState')
+const recommendationSourceWebToggle = document.querySelector('#recommendationSourceWebToggle')
+const recommendationSourceWebState = document.querySelector('#recommendationSourceWebState')
 
 const STORAGE_KEY = 'tubify-youtube-api-key'
 const THEME_KEY = 'tubify-theme'
@@ -247,10 +315,15 @@ const VOLUME_KEY = 'tubify-volume'
 const ACCENT_HUE_KEY = 'tubify-accent-hue'
 const LAST_PLAYBACK_KEY = 'tubify-last-playback'
 const LIKED_SONG_IDS_KEY = 'tubify-liked-song-ids'
+const LISTENING_HISTORY_KEY = 'tubify-listening-history'
+const RECOMMENDATION_AUTOPLAY_KEY = 'tubify-recommendation-autoplay'
+const RECOMMENDATION_SOURCE_WEB_KEY = 'tubify-recommendation-source-web'
+const SEARCH_SOURCE_KEY = 'tubify-search-source'
 const DEFAULT_API_KEY = 'AIzaSyAQP6nlywNyZvrncoqrdHNc8hLfx9NKBQk'
 const MAX_SEARCH_HISTORY = 10
 const MAX_VISIBLE_SUGGESTIONS = 10
 const MAX_PLAYLIST_COUNT = 10
+const MAX_LISTENING_HISTORY = 250
 const BACKEND_BASE_URL = 'http://localhost:8787'
 
 let currentVideoId = ''
@@ -278,10 +351,16 @@ let isOffline = !window.navigator.onLine
 let playbackMode = 'none'
 let volumePercent = loadSavedVolume()
 let accentHue = loadAccentHue()
+let recommendationAutoplayEnabled = loadRecommendationAutoplaySetting()
+let recommendationUseWebEnabled = loadRecommendationSourceWebSetting()
+let searchSource = loadSearchSourceSetting()
 let songDownloadProgress = { active: false, ratio: 0, label: '' }
 let playlistDownloadProgress = { active: false, ratio: 0, label: '' }
 let pendingRestoreSeekSeconds = 0
 let lastPersistedSecond = -1
+let pendingAutoplayRecommendationSongId = ''
+let listeningHistory = loadListeningHistory()
+let hasLoggedCurrentSongInHistory = false
 
 const localAudio = new Audio()
 localAudio.preload = 'metadata'
@@ -291,13 +370,19 @@ volumeSlider.value = String(volumePercent)
 const savedTheme = localStorage.getItem(THEME_KEY) || 'light'
 applyTheme(savedTheme)
 applyAccentHue(accentHue)
+hydrateSettingsControls()
 
 lightThemeBtn.addEventListener('click', () => applyTheme('light'))
 darkThemeBtn.addEventListener('click', () => applyTheme('dark'))
 
 homeNavBtn.addEventListener('click', () => setActiveView('home'))
 playlistsNavBtn.addEventListener('click', () => setActiveView('playlists'))
+likedNavBtn.addEventListener('click', () => setActiveView('liked'))
+historyNavBtn.addEventListener('click', () => setActiveView('history'))
 settingsNavBtn.addEventListener('click', () => setActiveView('settings'))
+refreshHistoryBtn?.addEventListener('click', () => {
+  renderHistoryView()
+})
 
 window.addEventListener('online', async () => {
   isOffline = false
@@ -352,6 +437,8 @@ localAudio.addEventListener('play', () => {
     return
   }
 
+  maybeLogCurrentSongToHistory()
+  resolvePendingAutoplayRecommendationStatus()
   isPlaying = true
   updatePlayerControlLabels()
 })
@@ -428,27 +515,29 @@ queryInput.addEventListener('keydown', async (event) => {
 })
 
 async function performSearch() {
-  const key = getApiKey()
   const query = queryInput.value.trim()
-
-  if (!key) {
-    setStatus('Missing API key. Add one above.', true)
-    return
-  }
 
   if (!query) {
     setStatus('Type a search query first.', true)
     return
   }
 
+  const key = getApiKey()
+  if (searchSource === 'api' && !key) {
+    setStatus('Missing API key. Add one above.', true)
+    return
+  }
+
   addSearchToHistory(query)
   hideSuggestions()
 
-  setStatus('Searching music videos...', false)
+  setStatus(searchSource === 'api' ? 'Searching music videos with API...' : 'Searching music videos from YouTube web...', false)
   resultsList.innerHTML = ''
 
   try {
-    const videos = await searchMusicVideos({ key, query })
+    const videos = searchSource === 'api'
+      ? await searchMusicVideos({ key, query })
+      : await searchMusicVideosWeb({ query })
     renderResults(videos)
     setStatus(`Found ${videos.length} result(s).`, false)
   } catch (error) {
@@ -513,6 +602,9 @@ async function toggleCurrentSongLike() {
 
   saveLikedSongIds()
   updatePlayerControlLabels()
+  if (activeView === 'liked') {
+    renderLikedView()
+  }
   await recordListeningEvent(nextLiked ? 'like' : 'unlike')
 }
 
@@ -564,17 +656,29 @@ async function recordListeningEvent(eventType, song = currentSong) {
   }
 }
 
-async function fetchNextRecommendation(currentVideoId) {
+async function fetchNextRecommendation(currentVideoId, options = {}) {
+  const source = recommendationUseWebEnabled ? 'web' : 'api'
   const key = getApiKey()
-  if (!key) {
+  const preferredVideoIds = normalizeVideoIdList(options.preferredVideoIds || [])
+  const excludedVideoIds = getAutoplayExcludedVideoIds(preferredVideoIds)
+  if (source === 'api' && !key) {
     return null
   }
 
   const url = new URL(`${BACKEND_BASE_URL}/api/recommendations`)
-  url.searchParams.set('key', key)
+  if (key) {
+    url.searchParams.set('key', key)
+  }
+  url.searchParams.set('source', source)
   url.searchParams.set('limit', '20')
   if (currentVideoId) {
     url.searchParams.set('currentVideoId', currentVideoId)
+  }
+  if (excludedVideoIds.length) {
+    url.searchParams.set('excludeVideoIds', excludedVideoIds.join(','))
+  }
+  if (preferredVideoIds.length) {
+    url.searchParams.set('preferredVideoIds', preferredVideoIds.join(','))
   }
 
   const response = await fetch(url)
@@ -686,6 +790,32 @@ resetAccentBtn.addEventListener('click', () => {
   saveAccentHue(accentHue)
 })
 
+youtubeApiKeyInput.addEventListener('change', () => {
+  saveApiKeyFromInput()
+})
+
+youtubeApiKeyInput.addEventListener('blur', () => {
+  saveApiKeyFromInput()
+})
+
+recommendationAutoplayToggle.addEventListener('change', () => {
+  recommendationAutoplayEnabled = Boolean(recommendationAutoplayToggle.checked)
+  saveRecommendationAutoplaySetting(recommendationAutoplayEnabled)
+  updateRecommendationToggleLabel()
+})
+
+recommendationSourceWebToggle.addEventListener('change', () => {
+  recommendationUseWebEnabled = Boolean(recommendationSourceWebToggle.checked)
+  saveRecommendationSourceWebSetting(recommendationUseWebEnabled)
+  updateRecommendationSourceWebLabel()
+})
+
+searchSourceToggle.addEventListener('change', () => {
+  searchSource = searchSourceToggle.checked ? 'api' : 'web'
+  saveSearchSourceSetting(searchSource)
+  updateSearchSourceLabel()
+})
+
 seekSlider.addEventListener('input', () => {
   seekingFromUser = true
   currentTimeLabel.textContent = formatTime(Number(seekSlider.value))
@@ -714,9 +844,28 @@ seekSlider.addEventListener('change', () => {
   seekingFromUser = false
 })
 
-function setStatus(message, isError) {
+function setStatus(message, isError, isLoading = false) {
   statusText.textContent = message
   statusText.classList.toggle('status-error', isError)
+  statusText.classList.toggle('status-loading', isLoading)
+}
+
+function showUpNextLoadingStatus(songTitle, songId) {
+  pendingAutoplayRecommendationSongId = songId || ''
+  setStatus(`Up next: ${songTitle || 'Recommended track'}`, false, true)
+}
+
+function clearPendingAutoplayRecommendationStatus() {
+  pendingAutoplayRecommendationSongId = ''
+}
+
+function resolvePendingAutoplayRecommendationStatus() {
+  if (!pendingAutoplayRecommendationSongId || pendingAutoplayRecommendationSongId !== currentSong?.id) {
+    return
+  }
+
+  clearPendingAutoplayRecommendationStatus()
+  setStatus(`Now playing: ${currentSong?.title || currentVideoTitle || 'Track'}`, false)
 }
 
 function loadLastPlaybackSnapshot() {
@@ -824,14 +973,56 @@ async function searchMusicVideos({ key, query }) {
     throw new Error(apiError || 'YouTube API request failed.')
   }
 
-  return (payload.items || [])
-    .map((item) => ({
+  const baseVideos = (payload.items || []).map((item) => {
+    const bestThumb = item.snippet.thumbnails?.high || item.snippet.thumbnails?.medium || item.snippet.thumbnails?.default || {}
+    return {
       id: item.id.videoId,
       title: item.snippet.title,
       channel: item.snippet.channelTitle,
-      thumbnail: item.snippet.thumbnails?.medium?.url || '',
-    }))
-    .filter((video) => !isShortFormVideo(video))
+      thumbnail: bestThumb.url || '',
+      thumbnailWidth: Number(bestThumb.width || 0),
+      thumbnailHeight: Number(bestThumb.height || 0),
+      durationSeconds: 0,
+    }
+  })
+
+  const ids = baseVideos.map((video) => video.id).filter((id) => typeof id === 'string' && id)
+  if (ids.length) {
+    try {
+      const detailsUrl = new URL('https://www.googleapis.com/youtube/v3/videos')
+      detailsUrl.searchParams.set('part', 'contentDetails')
+      detailsUrl.searchParams.set('id', ids.join(','))
+      detailsUrl.searchParams.set('key', key)
+      const detailsResponse = await fetch(detailsUrl)
+      const detailsPayload = await detailsResponse.json()
+      if (detailsResponse.ok) {
+        const durationById = new Map(
+          (detailsPayload.items || []).map((item) => [item.id, parseIsoDurationToSeconds(item.contentDetails?.duration || '')]),
+        )
+        for (const video of baseVideos) {
+          video.durationSeconds = Number(durationById.get(video.id) || 0)
+        }
+      }
+    } catch {
+      // If detail enrichment fails, fallback to title/channel based filtering only.
+    }
+  }
+
+  return baseVideos.filter((video) => !isShortFormVideo(video))
+}
+
+async function searchMusicVideosWeb({ query }) {
+  const url = new URL(`${BACKEND_BASE_URL}/api/web-search`)
+  url.searchParams.set('q', query)
+  url.searchParams.set('limit', '20')
+
+  const response = await fetch(url)
+  const payload = await response.json()
+  if (!response.ok) {
+    throw new Error(payload?.error || 'YouTube web search failed.')
+  }
+
+  return (payload.videos || []).filter((video) => !isShortFormVideo(video))
 }
 
 function renderResults(videos) {
@@ -903,6 +1094,8 @@ function renderResults(videos) {
 }
 
 function mountPlayer(videoId, title, shouldAutoplay = true, song = null) {
+  clearPendingAutoplayRecommendationStatus()
+  hasLoggedCurrentSongInHistory = false
   currentVideoId = videoId
   currentVideoTitle = title || 'Track'
   isPlaying = shouldAutoplay
@@ -935,6 +1128,8 @@ function mountPlayer(videoId, title, shouldAutoplay = true, song = null) {
 }
 
 function mountPlaylistSong(playlistId, index, shouldAutoplay = true) {
+  clearPendingAutoplayRecommendationStatus()
+  hasLoggedCurrentSongInHistory = false
   const playlist = getPlaylistById(playlistId)
   if (!playlist || !playlist.songs.length) {
     return
@@ -1221,6 +1416,10 @@ function loadLocalMedia({ videoId, autoplay }) {
 
   if (autoplay) {
     void localAudio.play().catch(() => {
+      if (pendingAutoplayRecommendationSongId === videoId) {
+        clearPendingAutoplayRecommendationStatus()
+        setStatus('Autoplay was blocked. Press Play to start the track.', true)
+      }
       isPlaying = false
       updatePlayerControlLabels()
     })
@@ -1321,6 +1520,8 @@ function handlePlayerStateChange(event) {
 
   if (event.data === window.YT.PlayerState.PLAYING) {
     applyLowDataPlaybackQuality()
+    maybeLogCurrentSongToHistory()
+    resolvePendingAutoplayRecommendationStatus()
     isPlaying = true
     updatePlayerControlLabels()
     startPlayerTicker()
@@ -1384,8 +1585,18 @@ async function handlePlaybackEnded() {
       return
     }
 
+    if (!recommendationAutoplayEnabled) {
+      clearPendingAutoplayRecommendationStatus()
+      isPlaying = false
+      updatePlayerControlLabels()
+      return
+    }
+
     try {
-      const recommendation = await fetchNextRecommendation(currentVideoId)
+      const preferredVideoIds = playlist.songs
+        .map((song) => song?.id || '')
+        .filter((videoId) => /^[a-zA-Z0-9_-]{11}$/.test(videoId))
+      const recommendation = await fetchNextRecommendation(currentVideoId, { preferredVideoIds })
       if (recommendation?.song?.id) {
         mountPlayer(
           recommendation.song.id,
@@ -1393,10 +1604,14 @@ async function handlePlaybackEnded() {
           true,
           recommendation.song,
         )
-        setStatus(`Up next: ${recommendation.title || 'Recommended track'}`, false)
+        showUpNextLoadingStatus(
+          recommendation.song.title || recommendation.title || 'Recommended track',
+          recommendation.song.id,
+        )
         return
       }
     } catch (error) {
+      clearPendingAutoplayRecommendationStatus()
       setStatus(error.message || 'No recommendation available.', true)
     }
 
@@ -1412,6 +1627,13 @@ async function handlePlaybackEnded() {
     return
   }
 
+  if (!recommendationAutoplayEnabled) {
+    clearPendingAutoplayRecommendationStatus()
+    isPlaying = false
+    updatePlayerControlLabels()
+    return
+  }
+
   try {
     const recommendation = await fetchNextRecommendation(currentVideoId)
     if (recommendation?.song?.id) {
@@ -1421,10 +1643,14 @@ async function handlePlaybackEnded() {
         true,
         recommendation.song,
       )
-      setStatus(`Up next: ${recommendation.title || 'Recommended track'}`, false)
+      showUpNextLoadingStatus(
+        recommendation.song.title || recommendation.title || 'Recommended track',
+        recommendation.song.id,
+      )
       return
     }
   } catch (error) {
+    clearPendingAutoplayRecommendationStatus()
     setStatus(error.message || 'No recommendation available.', true)
   }
 
@@ -1539,6 +1765,68 @@ function loadSavedVolume() {
   return clamp(Math.floor(raw), 0, 100)
 }
 
+function hydrateSettingsControls() {
+  youtubeApiKeyInput.value = localStorage.getItem(STORAGE_KEY) || ''
+  recommendationAutoplayToggle.checked = recommendationAutoplayEnabled
+  recommendationSourceWebToggle.checked = recommendationUseWebEnabled
+  searchSourceToggle.checked = searchSource === 'api'
+  updateRecommendationToggleLabel()
+  updateRecommendationSourceWebLabel()
+  updateSearchSourceLabel()
+}
+
+function saveApiKeyFromInput() {
+  const key = youtubeApiKeyInput.value.trim()
+  if (key) {
+    localStorage.setItem(STORAGE_KEY, key)
+    return
+  }
+
+  localStorage.removeItem(STORAGE_KEY)
+}
+
+function loadRecommendationAutoplaySetting() {
+  return localStorage.getItem(RECOMMENDATION_AUTOPLAY_KEY) === '1'
+}
+
+function saveRecommendationAutoplaySetting(enabled) {
+  localStorage.setItem(RECOMMENDATION_AUTOPLAY_KEY, enabled ? '1' : '0')
+}
+
+function loadRecommendationSourceWebSetting() {
+  const raw = localStorage.getItem(RECOMMENDATION_SOURCE_WEB_KEY)
+  if (raw === null) {
+    return true
+  }
+
+  return raw === '1'
+}
+
+function saveRecommendationSourceWebSetting(enabled) {
+  localStorage.setItem(RECOMMENDATION_SOURCE_WEB_KEY, enabled ? '1' : '0')
+}
+
+function loadSearchSourceSetting() {
+  const source = localStorage.getItem(SEARCH_SOURCE_KEY)
+  return source === 'web' ? 'web' : 'api'
+}
+
+function saveSearchSourceSetting(source) {
+  localStorage.setItem(SEARCH_SOURCE_KEY, source === 'web' ? 'web' : 'api')
+}
+
+function updateRecommendationToggleLabel() {
+  recommendationAutoplayState.textContent = recommendationAutoplayEnabled ? 'On' : 'Off'
+}
+
+function updateRecommendationSourceWebLabel() {
+  recommendationSourceWebState.textContent = recommendationUseWebEnabled ? 'On' : 'Off'
+}
+
+function updateSearchSourceLabel() {
+  searchSourceState.textContent = searchSource === 'api' ? 'Use API' : 'Use YouTube web'
+}
+
 function loadLikedSongIds() {
   try {
     const raw = localStorage.getItem(LIKED_SONG_IDS_KEY)
@@ -1551,6 +1839,99 @@ function loadLikedSongIds() {
   } catch {
     return []
   }
+}
+
+function loadListeningHistory() {
+  try {
+    const raw = localStorage.getItem(LISTENING_HISTORY_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    if (!Array.isArray(parsed)) {
+      return []
+    }
+
+    return parsed
+      .filter((entry) => entry && typeof entry === 'object')
+      .map((entry) => {
+        const song = entry.song && typeof entry.song === 'object' ? entry.song : {}
+        return {
+          playedAt: Number(entry.playedAt || 0),
+          song: {
+            id: typeof song.id === 'string' ? song.id : '',
+            title: typeof song.title === 'string' ? song.title : '',
+            channel: typeof song.channel === 'string' ? song.channel : '',
+            thumbnail: typeof song.thumbnail === 'string' ? song.thumbnail : '',
+          },
+        }
+      })
+      .filter((entry) => /^[a-zA-Z0-9_-]{11}$/.test(entry.song.id))
+      .slice(0, MAX_LISTENING_HISTORY)
+  } catch {
+    return []
+  }
+}
+
+function saveListeningHistory() {
+  localStorage.setItem(LISTENING_HISTORY_KEY, JSON.stringify(listeningHistory.slice(0, MAX_LISTENING_HISTORY)))
+}
+
+function maybeLogCurrentSongToHistory() {
+  if (!currentSong?.id || hasLoggedCurrentSongInHistory) {
+    return
+  }
+
+  addSongToListeningHistory(currentSong)
+  hasLoggedCurrentSongInHistory = true
+}
+
+function addSongToListeningHistory(song) {
+  const normalized = {
+    id: `${song?.id || ''}`.trim(),
+    title: `${song?.title || currentVideoTitle || 'Track'}`.trim(),
+    channel: `${song?.channel || ''}`.trim(),
+    thumbnail: `${song?.thumbnail || ''}`.trim(),
+  }
+
+  if (!/^[a-zA-Z0-9_-]{11}$/.test(normalized.id)) {
+    return
+  }
+
+  listeningHistory = [{ song: normalized, playedAt: Date.now() }, ...listeningHistory].slice(0, MAX_LISTENING_HISTORY)
+  saveListeningHistory()
+
+  if (activeView === 'history') {
+    renderHistoryView()
+  }
+}
+
+function getAutoplayExcludedVideoIds(preferredVideoIds = []) {
+  const preferredSet = new Set(normalizeVideoIdList(preferredVideoIds))
+  const excluded = new Set([...likedSongIds])
+
+  for (const playlist of playlists) {
+    for (const song of playlist.songs || []) {
+      if (song?.id && !preferredSet.has(song.id)) {
+        excluded.add(song.id)
+      }
+    }
+  }
+
+  return [...excluded].filter((id) => /^[a-zA-Z0-9_-]{11}$/.test(id)).slice(0, 500)
+}
+
+function normalizeVideoIdList(videoIds) {
+  if (!Array.isArray(videoIds)) {
+    return []
+  }
+
+  const normalized = new Set()
+  for (const videoId of videoIds) {
+    const id = `${videoId || ''}`.trim()
+    if (/^[a-zA-Z0-9_-]{11}$/.test(id)) {
+      normalized.add(id)
+    }
+  }
+
+  return [...normalized]
 }
 
 function saveLikedSongIds() {
@@ -1587,7 +1968,35 @@ function loadDownloadedSongIds() {
 function isShortFormVideo(video) {
   const title = `${video?.title || ''}`
   const channel = `${video?.channel || ''}`
-  return /(?:\bshorts?\b|\breels?\b|#shorts|#reels)/i.test(`${title} ${channel}`)
+  const hint = `${video?.badgeText || ''}`
+  const text = `${title} ${channel} ${hint}`
+  if (/(?:\bshorts?\b|\breels?\b|#shorts|#reels|\bvertical\b|\bportrait\b|9\s*[:x]\s*16)/i.test(text)) {
+    return true
+  }
+
+  const durationSeconds = Number(video?.durationSeconds || 0)
+  if (Number.isFinite(durationSeconds) && durationSeconds > 0 && durationSeconds <= 70) {
+    return true
+  }
+
+  const width = Number(video?.thumbnailWidth || 0)
+  const height = Number(video?.thumbnailHeight || 0)
+  if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 && height > width * 1.12) {
+    return true
+  }
+
+  return false
+}
+
+function parseIsoDurationToSeconds(value) {
+  const match = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/i.exec(value || '')
+  if (!match) {
+    return 0
+  }
+  const hours = Number(match[1] || 0)
+  const minutes = Number(match[2] || 0)
+  const seconds = Number(match[3] || 0)
+  return hours * 3600 + minutes * 60 + seconds
 }
 
 function saveDownloadedSongIds() {
@@ -2092,24 +2501,210 @@ function renderPlaylistDetail() {
   }
 }
 
+function getSongCatalogById() {
+  const map = new Map()
+
+  for (const playlist of playlists) {
+    for (const song of playlist.songs || []) {
+      if (!song?.id || map.has(song.id)) {
+        continue
+      }
+      map.set(song.id, {
+        id: song.id,
+        title: song.title || 'Unknown song',
+        channel: song.channel || '',
+        thumbnail: song.thumbnail || '',
+      })
+    }
+  }
+
+  if (currentSong?.id && !map.has(currentSong.id)) {
+    map.set(currentSong.id, {
+      id: currentSong.id,
+      title: currentSong.title || currentVideoTitle || 'Unknown song',
+      channel: currentSong.channel || '',
+      thumbnail: currentSong.thumbnail || '',
+    })
+  }
+
+  const snapshot = loadLastPlaybackSnapshot()
+  if (snapshot?.song?.id && !map.has(snapshot.song.id)) {
+    map.set(snapshot.song.id, {
+      id: snapshot.song.id,
+      title: snapshot.song.title || snapshot.currentVideoTitle || 'Unknown song',
+      channel: snapshot.song.channel || '',
+      thumbnail: snapshot.song.thumbnail || '',
+    })
+  }
+
+  return map
+}
+
+function renderLikedView() {
+  const songCatalog = getSongCatalogById()
+  const likedSongs = [...likedSongIds].map((id) => {
+    const song = songCatalog.get(id)
+    return {
+      id,
+      title: song?.title || `Liked song (${id})`,
+      channel: song?.channel || 'Unknown channel',
+      thumbnail: song?.thumbnail || '',
+    }
+  })
+
+  likedCountNote.textContent = `${likedSongs.length} song(s)`
+
+  if (!likedSongs.length) {
+    likedSongsList.innerHTML = '<li class="empty-state">No liked songs yet.</li>'
+    return
+  }
+
+  likedSongsList.innerHTML = likedSongs
+    .map(
+      (song) => `
+      <li>
+        <div class="track-card" data-song-id="${song.id}" data-title="${escapeHtml(song.title)}" data-channel="${escapeHtml(song.channel)}" data-thumbnail="${escapeHtml(song.thumbnail)}">
+          <button class="track" type="button">
+            ${song.thumbnail ? `<img src="${song.thumbnail}" alt="${escapeHtml(song.title)}" loading="lazy" />` : '<div></div>'}
+            <span>
+              <strong>${escapeHtml(song.title)}</strong>
+              <small>${escapeHtml(song.channel)}</small>
+            </span>
+          </button>
+          <button class="mini-btn unlike-song-btn" type="button">Unlike</button>
+        </div>
+      </li>
+    `,
+    )
+    .join('')
+
+  for (const card of likedSongsList.querySelectorAll('.track-card')) {
+    const playButton = card.querySelector('.track')
+    const unlikeButton = card.querySelector('.unlike-song-btn')
+    const songId = card.getAttribute('data-song-id') || ''
+    const title = card.getAttribute('data-title') || 'Liked song'
+    const channel = card.getAttribute('data-channel') || ''
+    const thumbnail = card.getAttribute('data-thumbnail') || ''
+
+    playButton?.addEventListener('click', () => {
+      if (currentSong?.id && currentSong.id !== songId) {
+        void recordListeningEvent('skip')
+      }
+      mountPlayer(songId, title, true, { id: songId, title, channel, thumbnail })
+      setStatus('Track loaded from liked songs.', false)
+    })
+
+    unlikeButton?.addEventListener('click', async () => {
+      likedSongIds.delete(songId)
+      saveLikedSongIds()
+      updatePlayerControlLabels()
+      renderLikedView()
+      await recordListeningEvent('unlike', { id: songId, title, channel, thumbnail })
+    })
+  }
+}
+
+function formatHistoryTime(value) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
+    return 'Unknown time'
+  }
+
+  return date.toLocaleString()
+}
+
+function renderHistoryView() {
+  if (!listeningHistory.length) {
+    historyList.innerHTML = '<li class="empty-state">No songs played yet.</li>'
+    return
+  }
+
+  historyList.innerHTML = listeningHistory
+    .map(
+      (entry) => `
+      <li>
+        <div class="track-card" data-song-id="${entry.song.id}" data-title="${escapeHtml(entry.song.title || 'Track')}" data-channel="${escapeHtml(entry.song.channel || '')}" data-thumbnail="${escapeHtml(entry.song.thumbnail || '')}">
+          <button class="track" type="button">
+            ${entry.song.thumbnail ? `<img src="${entry.song.thumbnail}" alt="${escapeHtml(entry.song.title || 'Track')}" loading="lazy" />` : '<div></div>'}
+            <span>
+              <strong>${escapeHtml(entry.song.title || 'Track')}</strong>
+              <small>${escapeHtml(entry.song.channel || 'Unknown channel')}</small>
+            </span>
+          </button>
+          <small>${escapeHtml(formatHistoryTime(entry.playedAt))}</small>
+        </div>
+      </li>
+    `,
+    )
+    .join('')
+
+  for (const card of historyList.querySelectorAll('.track-card')) {
+    const songId = card.getAttribute('data-song-id') || ''
+    const title = card.getAttribute('data-title') || 'Track'
+    const channel = card.getAttribute('data-channel') || ''
+    const thumbnail = card.getAttribute('data-thumbnail') || ''
+    const playButton = card.querySelector('.track')
+
+    playButton?.addEventListener('click', () => {
+      if (currentSong?.id && currentSong.id !== songId) {
+        void recordListeningEvent('skip')
+      }
+      mountPlayer(songId, title, true, { id: songId, title, channel, thumbnail })
+      setStatus('Track loaded from history.', false)
+    })
+  }
+}
+
 function setActiveView(view) {
-  activeView = view === 'playlists' ? 'playlists' : view === 'settings' ? 'settings' : 'home'
+  activeView =
+    view === 'playlists'
+      ? 'playlists'
+      : view === 'settings'
+        ? 'settings'
+        : view === 'liked'
+          ? 'liked'
+          : view === 'history'
+            ? 'history'
+            : 'home'
   homeView.hidden = activeView !== 'home'
   settingsView.hidden = activeView !== 'settings'
   playlistsView.hidden = activeView !== 'playlists'
+  likedView.hidden = activeView !== 'liked'
+  historyView.hidden = activeView !== 'history'
   homeNavBtn.classList.toggle('nav-btn-active', activeView === 'home')
   playlistsNavBtn.classList.toggle('nav-btn-active', activeView === 'playlists')
+  likedNavBtn.classList.toggle('nav-btn-active', activeView === 'liked')
+  historyNavBtn.classList.toggle('nav-btn-active', activeView === 'history')
   settingsNavBtn.classList.toggle('nav-btn-active', activeView === 'settings')
-  pageTitle.textContent = activeView === 'home' ? 'Home' : activeView === 'settings' ? 'Settings' : 'Playlists'
-  pageDescription.textContent =
-    activeView === 'home'
-      ? 'Search YouTube music videos, add songs to playlists, and play them from the sidebar.'
-      : activeView === 'settings'
-        ? 'Adjust accent hue slider to recolor the app highlight elements.'
-      : 'Create, rename, reorder, import, export, and play playlists.'
+  if (activeView === 'home') {
+    pageTitle.textContent = 'Home'
+    pageDescription.textContent = 'Search YouTube music videos, add songs to playlists, and play them from the sidebar.'
+  } else if (activeView === 'settings') {
+    pageTitle.textContent = 'Settings'
+    pageDescription.textContent = 'Adjust accent hue slider to recolor the app highlight elements.'
+  } else if (activeView === 'playlists') {
+    pageTitle.textContent = 'Playlists'
+    pageDescription.textContent = 'Create, rename, reorder, import, export, and play playlists.'
+  } else if (activeView === 'liked') {
+    pageTitle.textContent = 'Liked'
+    pageDescription.textContent = 'Quickly access and replay songs you have liked.'
+  } else {
+    pageTitle.textContent = 'History'
+    pageDescription.textContent = 'Review recent listening activity and events.'
+  }
 
   if (activeView === 'playlists') {
     renderPlaylists()
+    return
+  }
+
+  if (activeView === 'liked') {
+    renderLikedView()
+    return
+  }
+
+  if (activeView === 'history') {
+    renderHistoryView()
   }
 }
 

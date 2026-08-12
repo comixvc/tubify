@@ -285,6 +285,26 @@ body {
   max-width: 100%;
 }
 
+.settings-panel-stack {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.35rem;
+}
+
+.settings-box {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  padding: 0.75rem;
+  display: grid;
+  gap: 0.65rem;
+}
+
+.settings-box h4 {
+  margin: 0;
+  font-size: 1rem;
+}
+
 .settings-card {
   display: grid;
   gap: 0.5rem;
@@ -295,6 +315,36 @@ body {
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
+}
+
+.settings-input-row {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.settings-toggle-row {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.settings-toggle-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.settings-toggle-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.settings-toggle-control input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
 }
 
 label {
@@ -430,6 +480,19 @@ button:hover {
 .status {
   min-height: 1.25rem;
   margin: 0.45rem 0 0;
+}
+
+.status-loading::after {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 2px solid rgba(var(--accent-rgb), 0.3);
+  border-top-color: var(--accent);
+  display: inline-block;
+  vertical-align: text-bottom;
+  margin-left: 0.45rem;
+  animation: tubify-spin 0.9s linear infinite;
 }
 
 .status-error {
@@ -616,6 +679,18 @@ button:hover {
   display: grid;
   grid-template-columns: 210px minmax(0, 1fr);
   gap: 1rem;
+}
+
+#settingsView .playlist-layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#settingsView .playlist-list-column {
+  display: none;
+}
+
+#settingsView .playlist-detail-column {
+  width: 100%;
 }
 
 .playlist-list,
