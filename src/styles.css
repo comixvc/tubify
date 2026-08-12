@@ -1,5 +1,5 @@
 :root {
-  --bg: #f4f4ef;
+  --bg: #d7d3ca;
   --panel: #fffdf7;
   --ink: #1f1f1d;
   --muted: #5b5a57;
@@ -7,6 +7,27 @@
   --accent: #0d9488;
   --accent-2: #0f766e;
   --error: #b91c1c;
+  --song-title: #000000;
+  --input-bg: #ffffff;
+  --track-bg: #ffffff;
+  --bg-grad-start: #e7e2d7;
+  --bg-grad-end: #c7c1b5;
+}
+
+:root[data-theme='dark'] {
+  --bg: #0a0c12;
+  --panel: #1b1e27;
+  --ink: #eceef5;
+  --muted: #b6bdd0;
+  --line: #333b4d;
+  --accent: #14b8a6;
+  --accent-2: #0d9488;
+  --error: #fca5a5;
+  --song-title: #f4f7ff;
+  --input-bg: #12151c;
+  --track-bg: #151925;
+  --bg-grad-start: #1a1f2a;
+  --bg-grad-end: #090b10;
 }
 
 * {
@@ -17,18 +38,52 @@ body {
   margin: 0;
   font-family: "Segoe UI", Tahoma, sans-serif;
   color: var(--ink);
-  background: radial-gradient(circle at top, #fffefb 0%, var(--bg) 55%);
+  background: radial-gradient(circle at top, var(--bg-grad-start) 0%, var(--bg-grad-end) 62%);
 }
 
-.container {
-  width: min(920px, 94vw);
+.app-shell {
+  width: min(1200px, 96vw);
   margin: 0 auto;
   padding: 2rem 0 3rem;
+}
+
+.content-column {
+  margin-right: min(370px, 34vw);
 }
 
 .header h1 {
   margin: 0;
   font-size: clamp(1.9rem, 2.3vw, 2.5rem);
+}
+
+.header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.theme-switch {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.theme-btn {
+  padding: 0.38rem 0.62rem;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.theme-btn:hover {
+  background: rgba(13, 148, 136, 0.14);
+}
+
+.theme-btn-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
 }
 
 .header p {
@@ -42,6 +97,16 @@ body {
   border-radius: 12px;
   padding: 0.9rem;
   background: var(--panel);
+}
+
+.player-sidebar {
+  position: fixed;
+  top: 1rem;
+  right: max(1rem, calc((100vw - 1200px) / 2));
+  width: min(340px, 32vw);
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  margin-top: 0;
 }
 
 .panel h2 {
@@ -65,12 +130,17 @@ button {
   font: inherit;
 }
 
+.control-btn {
+  padding: 0.5rem 0.7rem;
+}
+
 input {
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 0.6rem 0.7rem;
-  background: white;
+  background: var(--input-bg);
+  color: var(--ink);
 }
 
 button {
@@ -115,8 +185,13 @@ button:hover {
   gap: 0.65rem;
   align-items: center;
   text-align: left;
-  background: #fff;
+  background: var(--track-bg);
   border: 1px solid var(--line);
+  color: var(--song-title);
+}
+
+.track strong {
+  color: var(--song-title);
 }
 
 .track img {
@@ -136,6 +211,12 @@ button:hover {
 
 .empty {
   color: var(--muted);
+}
+
+.player-controls {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.65rem;
 }
 
 .player {
@@ -162,6 +243,17 @@ button:hover {
 }
 
 @media (max-width: 700px) {
+  .content-column {
+    margin-right: 0;
+  }
+
+  .player-sidebar {
+    position: static;
+    width: auto;
+    max-height: none;
+    margin-top: 1rem;
+  }
+
   .row {
     flex-direction: column;
   }

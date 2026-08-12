@@ -3,40 +3,52 @@ import './styles.css'
 const app = document.querySelector('#app')
 
 app.innerHTML = `
-  <main class="container">
-    <header class="header">
-      <h1>Tubify</h1>
-      <p>Search YouTube music videos and play audio from the official embed.</p>
-    </header>
+  <main class="app-shell">
+    <div class="content-column">
+      <header class="header">
+        <div class="header-top">
+          <h1>Tubify</h1>
+          <div class="theme-switch" role="group" aria-label="Theme">
+            <button id="lightThemeBtn" type="button" class="theme-btn">Light</button>
+            <button id="darkThemeBtn" type="button" class="theme-btn">Dark</button>
+          </div>
+        </div>
+        <p>Search YouTube music videos and play audio from the official embed.</p>
+      </header>
 
-    <section class="panel">
-      <label for="apiKey">YouTube API Key</label>
-      <div class="row">
-        <input id="apiKey" type="password" placeholder="Paste API key" autocomplete="off" />
-        <button id="saveKeyBtn" type="button">Save</button>
-      </div>
-      <small class="hint">Saved in local browser storage for this app only.</small>
-    </section>
+      <section class="panel">
+        <label for="apiKey">YouTube API Key</label>
+        <div class="row">
+          <input id="apiKey" type="password" placeholder="Paste API key" autocomplete="off" />
+          <button id="saveKeyBtn" type="button">Save</button>
+        </div>
+        <small class="hint">Saved in local browser storage for this app only.</small>
+      </section>
 
-    <section class="panel">
-      <label for="query">Search Music</label>
-      <div class="row">
-        <input id="query" type="text" placeholder="Try: lofi hip hop" />
-        <button id="searchBtn" type="button">Search</button>
-      </div>
-      <small class="hint">Music filter uses YouTube category 10.</small>
-      <p id="status" class="status" aria-live="polite"></p>
-    </section>
+      <section class="panel">
+        <label for="query">Search Music</label>
+        <div class="row">
+          <input id="query" type="text" placeholder="Try: lofi hip hop" />
+          <button id="searchBtn" type="button">Search</button>
+        </div>
+        <small class="hint">Music filter uses YouTube category 10.</small>
+        <p id="status" class="status" aria-live="polite"></p>
+      </section>
 
-    <section class="panel">
-      <h2>Results</h2>
-      <ul id="results" class="results"></ul>
-    </section>
+      <section class="panel">
+        <h2>Results</h2>
+        <ul id="results" class="results"></ul>
+      </section>
+    </div>
 
-    <section class="panel">
+    <aside class="panel player-sidebar">
       <h2>Player</h2>
+      <div class="player-controls">
+        <button id="playPauseBtn" type="button" class="control-btn" disabled>Play</button>
+        <button id="loopBtn" type="button" class="control-btn" disabled>Loop Off</button>
+      </div>
       <div id="player" class="player player-empty">Select a track to play.</div>
-    </section>
+    </aside>
   </main>
 `
 
@@ -46,11 +58,28 @@ const queryInput = document.querySelector('#query')
 const searchBtn = document.querySelector('#searchBtn')
 const resultsList = document.querySelector('#results')
 const playerBox = document.querySelector('#player')
+const playPauseBtn = document.querySelector('#playPauseBtn')
+const loopBtn = document.querySelector('#loopBtn')
+const lightThemeBtn = document.querySelector('#lightThemeBtn')
+const darkThemeBtn = document.querySelector('#darkThemeBtn')
 const statusText = document.querySelector('#status')
 
 const STORAGE_KEY = 'tubify-youtube-api-key'
+const THEME_KEY = 'tubify-theme'
+const YT_EMBED_BASE = 'https://www.youtube.com/embed/'
+
+let currentVideoId = ''
+let currentVideoTitle = ''
+let loopEnabled = false
+let isPlaying = false
 
 apiKeyInput.value = localStorage.getItem(STORAGE_KEY) || ''
+
+const savedTheme = localStorage.getItem(THEME_KEY) || 'light'
+applyTheme(savedTheme)
+
+lightThemeBtn.addEventListener('click', () => applyTheme('light'))
+darkThemeBtn.addEventListener('click', () => applyTheme('dark'))
 
 saveKeyBtn.addEventListener('click', () => {
   const key = apiKeyInput.value.trim()
@@ -87,6 +116,26 @@ searchBtn.addEventListener('click', async () => {
   } catch (error) {
     setStatus(error.message || 'Search failed.', true)
   }
+})
+
+playPauseBtn.addEventListener('click', () => {
+  if (!currentVideoId) {
+    return
+  }
+
+  sendPlayerCommand(isPlaying ? 'pauseVideo' : 'playVideo')
+  isPlaying = !isPlaying
+  playPauseBtn.textContent = isPlaying ? 'Pause' : 'Play'
+})
+
+loopBtn.addEventListener('click', () => {
+  if (!currentVideoId) {
+    return
+  }
+
+  loopEnabled = !loopEnabled
+  loopBtn.textContent = loopEnabled ? 'Loop On' : 'Loop Off'
+  mountPlayer(currentVideoId, currentVideoTitle, isPlaying)
 })
 
 function setStatus(message, isError) {
@@ -151,18 +200,69 @@ function renderResults(videos) {
   }
 }
 
-function mountPlayer(videoId, title) {
+function mountPlayer(videoId, title, shouldAutoplay = true) {
+  currentVideoId = videoId
+  currentVideoTitle = title || 'Track'
+  isPlaying = shouldAutoplay
+
+  playPauseBtn.disabled = false
+  loopBtn.disabled = false
+  playPauseBtn.textContent = isPlaying ? 'Pause' : 'Play'
+  loopBtn.textContent = loopEnabled ? 'Loop On' : 'Loop Off'
+
+  const params = new URLSearchParams({
+    autoplay: autoplayParam(isPlaying),
+    enablejsapi: '1',
+  })
+
+  if (loopEnabled) {
+    params.set('loop', '1')
+    params.set('playlist', videoId)
+  }
+
   playerBox.classList.remove('player-empty')
   playerBox.innerHTML = `
-    <p class="playing">Now playing: ${escapeHtml(title || 'Track')}</p>
+    <p class="playing">Now playing: ${escapeHtml(currentVideoTitle)}</p>
     <iframe
-      src="https://www.youtube.com/embed/${videoId}?autoplay=1"
+      id="ytPlayerFrame"
+      src="${YT_EMBED_BASE}${videoId}?${params.toString()}"
       title="YouTube music player"
       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
       referrerpolicy="strict-origin-when-cross-origin"
       allowfullscreen
     ></iframe>
   `
+}
+
+function sendPlayerCommand(funcName) {
+  const frame = document.querySelector('#ytPlayerFrame')
+  const contentWindow = frame?.contentWindow
+
+  if (!contentWindow) {
+    return
+  }
+
+  contentWindow.postMessage(
+    JSON.stringify({
+      event: 'command',
+      func: funcName,
+      args: [],
+    }),
+    '*',
+  )
+}
+
+function autoplayParam(playing) {
+  return playing ? '1' : '0'
+}
+
+function applyTheme(theme) {
+  const nextTheme = theme === 'dark' ? 'dark' : 'light'
+  document.documentElement.setAttribute('data-theme', nextTheme)
+  localStorage.setItem(THEME_KEY, nextTheme)
+
+  lightThemeBtn.classList.toggle('theme-btn-active', nextTheme === 'light')
+  darkThemeBtn.classList.toggle('theme-btn-active', nextTheme === 'dark')
 }
 
 function escapeHtml(value) {
