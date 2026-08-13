@@ -9,7 +9,8 @@ import { createRecommendationService } from './recommendationService.js'
 const app = express()
 const PORT = Number(process.env.TUBIFY_SERVER_PORT || 8787)
 const DOWNLOAD_DIR = process.env.TUBIFY_DOWNLOAD_DIR || path.join(os.homedir(), 'Downloads', 'Tubify')
-const DATABASE_PATH = process.env.TUBIFY_DB_PATH || path.join(process.cwd(), 'data', 'tubify.sqlite')
+const DATABASE_PATH =
+  process.env.TUBIFY_DB_PATH || path.join(os.homedir(), '.local', 'share', 'tubify', 'tubify.sqlite')
 
 const recommendationService = await createRecommendationService({ databasePath: DATABASE_PATH })
 
