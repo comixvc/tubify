@@ -327,6 +327,29 @@ body {
   gap: 0.45rem;
 }
 
+.settings-storage-row {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.settings-storage-row .panel-note {
+  margin: 0;
+}
+
+#localDataSizeText {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.settings-transfer-row {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.settings-transfer-row .row {
+  flex-wrap: wrap;
+}
+
 .settings-toggle-content {
   display: flex;
   align-items: center;

@@ -146,6 +146,32 @@ app.get('/api/downloads', async (_req, res) => {
   }
 })
 
+app.get('/api/storage-summary', async (_req, res) => {
+  try {
+    const downloadBytes = await getDirectorySizeSafe(DOWNLOAD_DIR)
+    const recommendationDbBytes = await getDatabaseStorageSize(DATABASE_PATH)
+    const totalBytes = downloadBytes + recommendationDbBytes
+
+    res.json({
+      ok: true,
+      totalBytes,
+      breakdown: {
+        browserBytes: null,
+        downloadBytes,
+        recommendationDbBytes,
+      },
+      paths: {
+        downloadDir: DOWNLOAD_DIR,
+        databasePath: DATABASE_PATH,
+      },
+    })
+  } catch (error) {
+    res.status(500).json({
+      error: error instanceof Error ? error.message : 'Failed to summarize local storage.',
+    })
+  }
+})
+
 app.get('/api/audio/:videoId', async (req, res) => {
   const videoId = `${req.params?.videoId || ''}`.trim()
   if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
@@ -276,6 +302,61 @@ async function findExactDownloadedFile(videoId) {
 function extractVideoIdFromFileName(fileName) {
   const match = /\[([a-zA-Z0-9_-]{11})\]\.mp3$/i.exec(fileName)
   return match ? match[1] : null
+}
+
+async function getDirectorySizeSafe(directoryPath) {
+  try {
+    await fs.mkdir(directoryPath, { recursive: true })
+    return await getDirectorySizeRecursive(directoryPath)
+  } catch {
+    return 0
+  }
+}
+
+async function getDirectorySizeRecursive(directoryPath) {
+  const entries = await fs.readdir(directoryPath, { withFileTypes: true })
+  let total = 0
+
+  for (const entry of entries) {
+    const entryPath = path.join(directoryPath, entry.name)
+    if (entry.isDirectory()) {
+      total += await getDirectorySizeRecursive(entryPath)
+      continue
+    }
+
+    if (!entry.isFile()) {
+      continue
+    }
+
+    const stat = await fs.stat(entryPath)
+    total += stat.size
+  }
+
+  return total
+}
+
+async function getDatabaseStorageSize(databasePath) {
+  const filePaths = [
+    databasePath,
+    `${databasePath}-wal`,
+    `${databasePath}-shm`,
+  ]
+
+  let total = 0
+  for (const filePath of filePaths) {
+    total += await getFileSizeSafe(filePath)
+  }
+
+  return total
+}
+
+async function getFileSizeSafe(filePath) {
+  try {
+    const stat = await fs.stat(filePath)
+    return stat.isFile() ? stat.size : 0
+  } catch {
+    return 0
+  }
 }
 
 function parseVideoIdList(value) {

@@ -124,6 +124,23 @@ app.innerHTML = `
                     </div>
                   </div>
                 </div>
+
+                <div class="settings-box settings-storage-row">
+                  <h4>Local Data</h4>
+                  <p id="localDataSizeText" class="panel-note">Total local data: Calculating...</p>
+                  <p id="localDataBreakdownText" class="panel-note">Includes browser state, playlist thumbnails, downloads, and recommendation cache.</p>
+                  <button id="refreshDataSizeBtn" type="button" class="mini-btn">Refresh Size</button>
+                </div>
+
+                <div class="settings-box settings-transfer-row">
+                  <h4>Settings Import / Export</h4>
+                  <p class="panel-note">Export current app settings or import them from a settings JSON file.</p>
+                  <div class="row">
+                    <button id="exportSettingsBtn" type="button" class="mini-btn">Export Settings</button>
+                    <button id="importSettingsBtn" type="button" class="mini-btn">Import Settings</button>
+                    <input id="importSettingsFileInput" type="file" accept="application/json" hidden />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -312,6 +329,12 @@ const recommendationAutoplayToggle = document.querySelector('#recommendationAuto
 const recommendationAutoplayState = document.querySelector('#recommendationAutoplayState')
 const recommendationSourceWebToggle = document.querySelector('#recommendationSourceWebToggle')
 const recommendationSourceWebState = document.querySelector('#recommendationSourceWebState')
+const localDataSizeText = document.querySelector('#localDataSizeText')
+const localDataBreakdownText = document.querySelector('#localDataBreakdownText')
+const refreshDataSizeBtn = document.querySelector('#refreshDataSizeBtn')
+const exportSettingsBtn = document.querySelector('#exportSettingsBtn')
+const importSettingsBtn = document.querySelector('#importSettingsBtn')
+const importSettingsFileInput = document.querySelector('#importSettingsFileInput')
 
 const STORAGE_KEY = 'tubify-youtube-api-key'
 const THEME_KEY = 'tubify-theme'
@@ -323,9 +346,11 @@ const LAST_PLAYBACK_KEY = 'tubify-last-playback'
 const LIKED_SONG_IDS_KEY = 'tubify-liked-song-ids'
 const DISLIKED_SONG_IDS_KEY = 'tubify-disliked-song-ids'
 const LISTENING_HISTORY_KEY = 'tubify-listening-history'
+const THUMBNAIL_MIGRATION_DONE_KEY = 'tubify-thumbnail-migration-done'
 const RECOMMENDATION_AUTOPLAY_KEY = 'tubify-recommendation-autoplay'
 const RECOMMENDATION_SOURCE_WEB_KEY = 'tubify-recommendation-source-web'
 const SEARCH_SOURCE_KEY = 'tubify-search-source'
+const SETTINGS_EXPORT_VERSION = 1
 const DEFAULT_API_KEY = 'AIzaSyAQP6nlywNyZvrncoqrdHNc8hLfx9NKBQk'
 const MAX_SEARCH_HISTORY = 10
 const MAX_VISIBLE_SUGGESTIONS = 10
@@ -371,6 +396,7 @@ let listeningHistory = loadListeningHistory()
 let hasLoggedCurrentSongInHistory = false
 let historyPlaybackOffset = 0
 let suppressNextHistoryLog = false
+let localDataSizeRefreshTimeout = null
 
 const localAudio = new Audio()
 localAudio.preload = 'metadata'
@@ -488,6 +514,16 @@ exportPlaylistsBtn.addEventListener('click', async () => {
 })
 importPlaylistsBtn.addEventListener('click', () => importFileInput.click())
 importFileInput.addEventListener('change', handleImportFile)
+exportSettingsBtn?.addEventListener('click', async () => {
+  await exportSettings()
+})
+importSettingsBtn?.addEventListener('click', () => {
+  importSettingsFileInput?.click()
+})
+importSettingsFileInput?.addEventListener('change', handleSettingsImportFile)
+refreshDataSizeBtn?.addEventListener('click', () => {
+  void refreshLocalDataSizeIndicator({ showStatus: true })
+})
 
 searchBtn.addEventListener('click', async () => {
   await performSearch()
@@ -1880,10 +1916,12 @@ function saveApiKeyFromInput() {
   const key = youtubeApiKeyInput.value.trim()
   if (key) {
     localStorage.setItem(STORAGE_KEY, key)
+    scheduleLocalDataSizeRefresh()
     return
   }
 
   localStorage.removeItem(STORAGE_KEY)
+  scheduleLocalDataSizeRefresh()
 }
 
 function loadRecommendationAutoplaySetting() {
@@ -1892,6 +1930,7 @@ function loadRecommendationAutoplaySetting() {
 
 function saveRecommendationAutoplaySetting(enabled) {
   localStorage.setItem(RECOMMENDATION_AUTOPLAY_KEY, enabled ? '1' : '0')
+  scheduleLocalDataSizeRefresh()
 }
 
 function loadRecommendationSourceWebSetting() {
@@ -1905,6 +1944,7 @@ function loadRecommendationSourceWebSetting() {
 
 function saveRecommendationSourceWebSetting(enabled) {
   localStorage.setItem(RECOMMENDATION_SOURCE_WEB_KEY, enabled ? '1' : '0')
+  scheduleLocalDataSizeRefresh()
 }
 
 function loadSearchSourceSetting() {
@@ -1914,6 +1954,7 @@ function loadSearchSourceSetting() {
 
 function saveSearchSourceSetting(source) {
   localStorage.setItem(SEARCH_SOURCE_KEY, source === 'web' ? 'web' : 'api')
+  scheduleLocalDataSizeRefresh()
 }
 
 function updateRecommendationToggleLabel() {
@@ -1987,6 +2028,7 @@ function loadListeningHistory() {
 
 function saveListeningHistory() {
   localStorage.setItem(LISTENING_HISTORY_KEY, JSON.stringify(listeningHistory.slice(0, MAX_LISTENING_HISTORY)))
+  scheduleLocalDataSizeRefresh()
 }
 
 function clearListeningHistory() {
@@ -2073,10 +2115,12 @@ function normalizeVideoIdList(videoIds) {
 
 function saveLikedSongIds() {
   localStorage.setItem(LIKED_SONG_IDS_KEY, JSON.stringify([...likedSongIds]))
+  scheduleLocalDataSizeRefresh()
 }
 
 function saveDislikedSongIds() {
   localStorage.setItem(DISLIKED_SONG_IDS_KEY, JSON.stringify([...dislikedSongIds]))
+  scheduleLocalDataSizeRefresh()
 }
 
 function loadAccentHue() {
@@ -2090,6 +2134,7 @@ function loadAccentHue() {
 
 function saveSearchHistory() {
   localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(searchHistory))
+  scheduleLocalDataSizeRefresh()
 }
 
 function loadDownloadedSongIds() {
@@ -2142,10 +2187,12 @@ function parseIsoDurationToSeconds(value) {
 
 function saveDownloadedSongIds() {
   localStorage.setItem(DOWNLOADED_SONG_IDS_KEY, JSON.stringify([...downloadedSongIds]))
+  scheduleLocalDataSizeRefresh()
 }
 
 function saveAccentHue(hue) {
   localStorage.setItem(ACCENT_HUE_KEY, String(hue))
+  scheduleLocalDataSizeRefresh()
 }
 
 function updateAccentFromSlider() {
@@ -2211,6 +2258,7 @@ function setPlaybackVolume(nextVolume) {
   volumeSlider.value = String(volumePercent)
   localAudio.volume = volumePercent / 100
   localStorage.setItem(VOLUME_KEY, String(volumePercent))
+  scheduleLocalDataSizeRefresh()
 
   if (ytPlayer && typeof ytPlayer.setVolume === 'function') {
     ytPlayer.setVolume(volumePercent)
@@ -2326,6 +2374,88 @@ function loadAppState() {
 
 function saveAppState() {
   localStorage.setItem(APP_STATE_KEY, JSON.stringify({ playlists }))
+  scheduleLocalDataSizeRefresh()
+}
+
+function estimateLocalStorageBytes() {
+  let bytes = 0
+
+  for (let index = 0; index < localStorage.length; index += 1) {
+    const key = localStorage.key(index)
+    if (!key) {
+      continue
+    }
+
+    const value = localStorage.getItem(key) || ''
+    bytes += key.length * 2
+    bytes += value.length * 2
+  }
+
+  return bytes
+}
+
+function formatByteSize(bytes) {
+  const amount = Math.max(0, Number(bytes) || 0)
+  if (amount < 1024) {
+    return `${amount} B`
+  }
+
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let unitIndex = -1
+  let value = amount
+
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024
+    unitIndex += 1
+  }
+
+  const precision = value >= 100 || unitIndex === 0 ? 1 : 2
+  return `${value.toFixed(precision)} ${units[unitIndex]}`
+}
+
+function scheduleLocalDataSizeRefresh() {
+  if (localDataSizeRefreshTimeout) {
+    window.clearTimeout(localDataSizeRefreshTimeout)
+  }
+
+  localDataSizeRefreshTimeout = window.setTimeout(() => {
+    localDataSizeRefreshTimeout = null
+    void refreshLocalDataSizeIndicator({ showStatus: false })
+  }, 250)
+}
+
+async function refreshLocalDataSizeIndicator({ showStatus = false } = {}) {
+  if (!localDataSizeText || !localDataBreakdownText) {
+    return
+  }
+
+  const browserBytes = estimateLocalStorageBytes()
+  let backendBytes = 0
+  let backendAvailable = false
+
+  try {
+    const response = await fetch(`${BACKEND_BASE_URL}/api/storage-summary`)
+    const payload = await response.json()
+
+    if (!response.ok) {
+      throw new Error(payload?.error || 'Failed to read storage summary.')
+    }
+
+    backendBytes = Math.max(0, Number(payload?.totalBytes) || 0)
+    backendAvailable = true
+  } catch {
+    // Keep browser-only estimate when backend summary is unavailable.
+  }
+
+  const totalBytes = browserBytes + backendBytes
+  localDataSizeText.textContent = `Total local data: ${formatByteSize(totalBytes)}`
+  localDataBreakdownText.textContent = backendAvailable
+    ? `Browser storage ${formatByteSize(browserBytes)} + local downloads/cache ${formatByteSize(backendBytes)}.`
+    : `Browser storage ${formatByteSize(browserBytes)}. Local downloads/cache size unavailable.`
+
+  if (showStatus) {
+    setStatus('Refreshed local data size.', false)
+  }
 }
 
 function createPlaylist(name) {
@@ -2402,6 +2532,117 @@ function addSongToPlaylist(song, playlistId) {
   saveAppState()
   renderPlaylists()
   refreshResultAddButtons()
+  void localizePlaylistSongThumbnail(playlist.id, song.id)
+}
+
+function isLocalThumbnailReference(value) {
+  const thumbnail = `${value || ''}`.trim()
+  return thumbnail.startsWith('data:image/')
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(`${reader.result || ''}`)
+    reader.onerror = () => reject(new Error('Failed to read thumbnail blob.'))
+    reader.readAsDataURL(blob)
+  })
+}
+
+async function downloadThumbnailAsDataUrl(url) {
+  const response = await fetch(url)
+  if (!response.ok) {
+    throw new Error(`Thumbnail fetch failed (${response.status}).`)
+  }
+
+  const contentType = `${response.headers.get('content-type') || ''}`.toLowerCase()
+  if (contentType && !contentType.startsWith('image/')) {
+    throw new Error('Thumbnail response is not an image.')
+  }
+
+  const blob = await response.blob()
+  if (!blob.type.startsWith('image/')) {
+    throw new Error('Thumbnail blob is not an image.')
+  }
+
+  return blobToDataUrl(blob)
+}
+
+async function localizePlaylistSongThumbnail(playlistId, songId) {
+  const playlist = getPlaylistById(playlistId)
+  if (!playlist?.songs?.length) {
+    return false
+  }
+
+  const song = playlist.songs.find((item) => item.id === songId)
+  if (!song?.thumbnail || isLocalThumbnailReference(song.thumbnail)) {
+    return false
+  }
+
+  try {
+    const localThumbnail = await downloadThumbnailAsDataUrl(song.thumbnail)
+    song.thumbnail = localThumbnail
+    saveAppState()
+
+    if (activeView === 'playlists') {
+      renderPlaylistDetail()
+    }
+    if (activeView === 'liked') {
+      renderLikedView()
+    }
+    if (activeView === 'history') {
+      renderHistoryView()
+    }
+    refreshResultAddButtons()
+    updatePlayerControlLabels()
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function localizeAllPlaylistThumbnails() {
+  let changed = false
+
+  for (const playlist of playlists) {
+    for (const song of playlist.songs || []) {
+      if (!song?.id || !song.thumbnail || isLocalThumbnailReference(song.thumbnail)) {
+        continue
+      }
+
+      try {
+        const localThumbnail = await downloadThumbnailAsDataUrl(song.thumbnail)
+        song.thumbnail = localThumbnail
+        changed = true
+      } catch {
+        // Keep existing URL if thumbnail conversion fails.
+      }
+    }
+  }
+
+  if (changed) {
+    saveAppState()
+    renderPlaylists()
+    refreshResultAddButtons()
+    updatePlayerControlLabels()
+    if (activeView === 'liked') {
+      renderLikedView()
+    }
+    if (activeView === 'history') {
+      renderHistoryView()
+    }
+  }
+
+  return changed
+}
+
+async function migratePlaylistThumbnailsOneTime() {
+  if (localStorage.getItem(THUMBNAIL_MIGRATION_DONE_KEY) === '1') {
+    return
+  }
+
+  await localizeAllPlaylistThumbnails()
+  localStorage.setItem(THUMBNAIL_MIGRATION_DONE_KEY, '1')
 }
 
 function removeSongFromPlaylist(playlistId, songId) {
@@ -2919,6 +3160,124 @@ async function savePlaylistToFile(playlist) {
   setStatus(`Saved playlist as ${fileName}.`, false)
 }
 
+async function exportSettings() {
+  const payload = {
+    schema: 'tubify-settings-export',
+    version: SETTINGS_EXPORT_VERSION,
+    exportedAt: new Date().toISOString(),
+    settings: {
+      theme: document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light',
+      accentHue,
+      youtubeApiKey: localStorage.getItem(STORAGE_KEY) || '',
+      recommendationAutoplayEnabled,
+      recommendationUseWebEnabled,
+      searchSource,
+      volumePercent,
+    },
+  }
+
+  const suggestedName = 'tubify-settings.json'
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+
+  if (window.showSaveFilePicker) {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName,
+        types: [
+          {
+            description: 'JSON file',
+            accept: { 'application/json': ['.json'] },
+          },
+        ],
+      })
+      const writable = await handle.createWritable()
+      await writable.write(blob)
+      await writable.close()
+      setStatus(`Saved settings to ${handle.name || suggestedName}.`, false)
+      return
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        return
+      }
+      setStatus('Save picker failed. Falling back to browser download.', true)
+    }
+  }
+
+  const fileNameInput = window.prompt('File name', suggestedName)?.trim()
+  if (!fileNameInput) {
+    return
+  }
+
+  const fileName = fileNameInput.toLowerCase().endsWith('.json') ? fileNameInput : `${fileNameInput}.json`
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName
+  link.click()
+  URL.revokeObjectURL(url)
+  setStatus(`Saved settings as ${fileName}.`, false)
+}
+
+async function handleSettingsImportFile() {
+  const file = importSettingsFileInput?.files?.[0]
+  if (!file) {
+    return
+  }
+
+  try {
+    const text = await file.text()
+    const payload = JSON.parse(text)
+    const settings = payload?.settings && typeof payload.settings === 'object' ? payload.settings : payload
+    if (!settings || typeof settings !== 'object') {
+      throw new Error('Invalid settings payload.')
+    }
+
+    if (settings.theme === 'light' || settings.theme === 'dark') {
+      applyTheme(settings.theme)
+    }
+
+    if (Number.isFinite(Number(settings.accentHue))) {
+      accentHue = clamp(Math.floor(Number(settings.accentHue)), 0, 360)
+      applyAccentHue(accentHue)
+      saveAccentHue(accentHue)
+    }
+
+    if (typeof settings.youtubeApiKey === 'string') {
+      youtubeApiKeyInput.value = settings.youtubeApiKey.trim()
+      saveApiKeyFromInput()
+    }
+
+    if (typeof settings.recommendationAutoplayEnabled === 'boolean') {
+      recommendationAutoplayEnabled = settings.recommendationAutoplayEnabled
+      saveRecommendationAutoplaySetting(recommendationAutoplayEnabled)
+    }
+
+    if (typeof settings.recommendationUseWebEnabled === 'boolean') {
+      recommendationUseWebEnabled = settings.recommendationUseWebEnabled
+      saveRecommendationSourceWebSetting(recommendationUseWebEnabled)
+    }
+
+    if (settings.searchSource === 'api' || settings.searchSource === 'web') {
+      searchSource = settings.searchSource
+      saveSearchSourceSetting(searchSource)
+    }
+
+    if (Number.isFinite(Number(settings.volumePercent))) {
+      setPlaybackVolume(clamp(Math.floor(Number(settings.volumePercent)), 0, 100))
+    }
+
+    hydrateSettingsControls()
+    await refreshLocalDataSizeIndicator({ showStatus: false })
+    setStatus('Settings imported successfully.', false)
+  } catch {
+    window.alert('That file is not a valid Tubify settings export.')
+  } finally {
+    if (importSettingsFileInput) {
+      importSettingsFileInput.value = ''
+    }
+  }
+}
+
 async function handleImportFile() {
   const file = importFileInput.files?.[0]
   if (!file) {
@@ -2947,6 +3306,7 @@ async function handleImportFile() {
     saveAppState()
     renderPlaylists()
     setActiveView('playlists')
+    void localizeAllPlaylistThumbnails()
   } catch {
     window.alert('That file is not a valid Tubify playlist export.')
   } finally {
@@ -3022,6 +3382,7 @@ function applyTheme(theme) {
   const nextTheme = theme === 'dark' ? 'dark' : 'light'
   document.documentElement.setAttribute('data-theme', nextTheme)
   localStorage.setItem(THEME_KEY, nextTheme)
+  scheduleLocalDataSizeRefresh()
 
   lightThemeBtn.classList.toggle('theme-btn-active', nextTheme === 'light')
   darkThemeBtn.classList.toggle('theme-btn-active', nextTheme === 'dark')
@@ -3042,3 +3403,5 @@ setActiveView('home')
 updateNetworkIndicator()
 void refreshDownloadedSongs()
 void restoreLastPlaybackSnapshot()
+void migratePlaylistThumbnailsOneTime()
+void refreshLocalDataSizeIndicator({ showStatus: false })
